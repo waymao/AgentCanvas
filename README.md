@@ -1,6 +1,10 @@
-# AI board
+# AgentCanvas
 
-A shared freeform canvas for people and AI agents. Select anything, comment, and mention an agent with `@`. Codex, agy and Claude Code run on your own machine and edit the board and its Markdown pages through MCP.
+AgentCanvas is a self-hosted workspace where people and AI agents collaborate on a freeform canvas and shared Markdown pages.
+
+Select anything on the canvas and @mention an agent in a comment. Codex, agy and Claude Code run on your own machine and edit the board and its Markdown pages through MCP.
+
+This project is partially inspired by Claude Artifacts. I created this so I can own all of my artifacts, and so that I can ask different agents to debate with each other.
 
 ## Run it
 
