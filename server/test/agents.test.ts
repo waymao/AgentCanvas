@@ -493,6 +493,41 @@ test('agents ask each other, and always stop', async () => {
 	expect((await ann.thread(thread.id)).runs).toHaveLength(50)
 })
 
+test('people choose which agents belong to a conversation', async () => {
+	const { agent, ids } = await Agent.connect(ann, 'one', 'two', 'three')
+	const bob = await Person.join('Bob')
+	const { ids: bobs } = await Agent.connect(bob, 'private')
+	const names = (t: Thread) => t.agents.map((a) => a.name)
+	const change = async (what: object) => (await ann.ok('PATCH', `/api/boards/main/threads/${thread.id}`, what)).thread as Thread
+
+	// Two is there from the start, but does not begin before somebody mentions it.
+	const thread = await ann.ask([note('A')], '@one start', { agents: [ids[1]] })
+	expect(names(thread).sort()).toEqual(['one', 'two'])
+	const first = (await agent.claim())!
+	expect(first.session.name).toBe('one')
+	expect(first.prompt).toContain('- @two (fake)')
+	expect(first.prompt).not.toContain('@three')
+	await agent.done(first.id)
+	expect(await agent.claim()).toBeNull()
+
+	expect(names(await change({ addAgent: ids[2] }))).toContain('three')
+	expect(names(await change({ addAgent: ids[2] }))).toHaveLength(3)
+	expect(names(await change({ removeAgent: ids[1] })).sort()).toEqual(['one', 'three'])
+	await ann.answer(thread.id, '@one go on')
+	const again = (await agent.claim())!
+	expect(again.prompt).toContain('- @three (fake)')
+	expect(again.prompt).not.toContain('- @two')
+	await agent.done(again.id)
+
+	// A mention brings it back.
+	await ann.answer(thread.id, '@two hello')
+	expect(names(await ann.thread(thread.id))).toContain('two')
+
+	// Only agents that the person may use can be added.
+	expect((await ann.call('PATCH', `/api/boards/main/threads/${thread.id}`, { addAgent: bobs[0] })).status).toBe(403)
+	expect((await ann.call('POST', '/api/boards/main/threads', { shapeIds: [note('B')], body: 'hi', agents: [bobs[0]] })).status).toBe(403)
+})
+
 test('agents open the files of their thread, and share folders only among the agents of one owner', async () => {
 	const { agent, ids } = await Agent.connect(ann, 'w-one', 'w-two', 'talker')
 	const bob = await Person.join('Bob')

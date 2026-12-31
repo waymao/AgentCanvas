@@ -65,6 +65,7 @@ export class Debates implements DebateHooks {
 		const id = randomUUID()
 		exec(this.runs.db, 'INSERT INTO debates (id, thread_id, question, started_by, participants, summarizer_id, rounds, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
 			id, threadId, r.question, member.id, JSON.stringify(participants), r.summarizerId, r.rounds, 'running')
+		for (const p of participants) this.runs.threads.include(threadId, p.sessionId)
 		this.startStage(id, 0)
 	}
 

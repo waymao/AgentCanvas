@@ -311,6 +311,11 @@ const MIGRATIONS = [
 		used_at INTEGER
 	) STRICT;
 	`,
+	`
+	-- The agents that belong to a conversation. They are told about each other.
+	CREATE TABLE thread_agents (thread_id TEXT NOT NULL REFERENCES threads(id), session_id TEXT NOT NULL REFERENCES sessions(id), PRIMARY KEY (thread_id, session_id)) STRICT;
+	INSERT INTO thread_agents SELECT DISTINCT thread_id, session_id FROM runs;
+	`,
 ]
 
 export type Db = DatabaseSync

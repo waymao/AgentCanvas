@@ -141,6 +141,7 @@ export class Runs {
 	request(threadId: string, session: SessionRow, askerId: string, options: { suggestOnly?: boolean; from?: RunRow } = {}) {
 		const level = this.levelOn(this.threads.row(threadId).board_id, session, askerId)
 		if (!level) return
+		this.threads.include(threadId, session.id)
 		const suggestOnly = Number(options.suggestOnly ?? false)
 		if (!options.from) exec(this.db, 'UPDATE threads SET session_id = ? WHERE id = ?', session.id, threadId)
 		// A turn that has not started yet will see the new comment too.
@@ -281,16 +282,13 @@ export class Runs {
 		return { path, quote: thread.quote, context: thread.quote_context, version: page?.version ?? null, text: known ? null : (page?.text ?? null) }
 	}
 
-	/** The agents that were asked something in this thread, also if they have not started yet. */
-	private takingPart = (threadId: string) => new Set(all<{ session_id: string }>(this.db, 'SELECT DISTINCT session_id FROM runs WHERE thread_id = ?', threadId).map((r) => r.session_id))
-
 	/**
 	 * The other agents this one is told about: only those in this conversation, so that it is not distracted by the rest.
 	 * This is not a limit. It can still mention any agent that the person it works for may use.
 	 */
 	private team(run: RunRow, thread: ThreadRow) {
 		if (!thread.handoffs) return null
-		const here = this.takingPart(thread.id)
+		const here = new Set(this.threads.agents(thread.id).map((a) => a.id))
 		const agents = this.agents.rows().flatMap((s) => {
 			const level = s.id === run.session_id || s.paused || !here.has(s.id) ? null : this.levelOn(thread.board_id, s, run.requested_by)
 			return level ? [{ name: s.name, cli: s.cli, folder: level === 'discuss' ? null : s.workspace, online: this.agents.isOnline(s.server_id) }] : []
@@ -322,7 +320,7 @@ export class Runs {
 		if (!session.workspace || !readers.length) return { text: 'No other agent here could read your folder. Send files with attach_file instead.', error: true }
 		this.threads.share(thread.id, session.id, session.workspace)
 		this.publish(thread.id)
-		const here = this.takingPart(thread.id)
+		const here = new Set(this.threads.agents(thread.id).map((a) => a.id))
 		const names = readers.filter((s) => here.has(s.id)).map((s) => `@${s.name}`)
 		return { text: `Shared. From their next turn in this thread, ${names.join(', ') || 'agents of your owner that have a folder'} can read your folder and will be told where it is. Name files by their path inside it. All other agents need attach_file.` }
 	}

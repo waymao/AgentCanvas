@@ -48,7 +48,7 @@ test('people ask agents with @, and stay in control of what they change', async 
 	await ana.keyboard.press('c')
 	const comment = ana.getByLabel('Comment', { exact: true })
 	await comment.pressSequentially('@so')
-	await expect(ana.getByRole('option', { name: '@sorter' })).toBeVisible()
+	await expect(ana.getByRole('listbox', { name: 'Agents' }).getByRole('option', { name: '@sorter' })).toBeVisible()
 	await shot(ana, 'mention')
 	await comment.press('Enter')
 	await expect(comment).toHaveValue('@sorter ')

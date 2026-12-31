@@ -1,4 +1,4 @@
-import { type Comment, HANDOFFS, type Thread } from '@ai-board/shared'
+import { type Comment, HANDOFFS, type SessionView, type Thread } from '@ai-board/shared'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { type Editor, useValue } from 'tldraw'
 import { api } from './api.ts'
@@ -18,6 +18,7 @@ const TITLES: Record<Panel['at'], string> = { closed: '', list: 'Comments', page
 export function ThreadPanel({ editor, problem, onRetry }: { editor: Editor; problem: string | null; onRetry(): void }) {
 	const { panel, setPanel, threads, agents } = useBoard()
 	const [handoffs, setHandoffs] = useState<number>(HANDOFFS)
+	const [included, setIncluded] = useState<string[]>([])
 	const thread = panel.at === 'thread' ? threads.byId.get(panel.id) : undefined
 	const title = thread ? `Thread #${thread.number}` : TITLES[panel.at]
 	return (
@@ -50,9 +51,18 @@ export function ThreadPanel({ editor, problem, onRetry }: { editor: Editor; prob
 						label="Comment"
 						start={panel.ask ? '@' : ''}
 						onSend={async (body, suggestOnly) => {
-							const created = await threads.create({ shapeIds: panel.shapeIds, pagePath: panel.pagePath, quote: panel.quote, quoteContext: panel.quoteContext, body, suggestOnly, handoffs })
+							const created = await threads.create({ shapeIds: panel.shapeIds, pagePath: panel.pagePath, quote: panel.quote, quoteContext: panel.quoteContext, body, suggestOnly, handoffs, agents: included })
+							setIncluded([])
 							setPanel({ at: 'thread', id: created.id })
 						}}
+						below={(asked) => (
+							<Included
+								agents={agents.sessions.filter((s) => included.includes(s.id))}
+								asked={asked}
+								onAdd={(id) => setIncluded([...included, id])}
+								onRemove={(id) => setIncluded(included.filter((x) => x !== id))}
+							/>
+						)}
 					/>
 					{agents.sessions.length > 1 && <Handoffs value={handoffs} onChange={setHandoffs} />}
 				</>
@@ -127,7 +137,8 @@ function OpenThread({ editor, thread: t }: { editor: Editor; thread: Thread }) {
 		end.current?.scrollIntoView({ block: 'nearest' })
 	}, [t.comments.length, active.length, t.suggestions.length, t.jobs.length, t.monitors.length])
 
-	const session = agents.sessions.find((s) => s.id === t.sessionId)
+	// The reply starts with the agent that was asked last, unless it was taken out of the conversation.
+	const session = agents.sessions.find((s) => s.id === t.sessionId && t.agents.some((a) => a.id === s.id))
 	const last = (runId: string) => t.comments.findLast((c) => c.runId === runId)?.id
 	const entries: { at: number; key: string; node: ReactNode }[] = [
 		...t.comments.map((c) => {
@@ -173,11 +184,58 @@ function OpenThread({ editor, thread: t }: { editor: Editor; thread: Thread }) {
 				label="Reply"
 				start={session && !session.paused && !t.debate ? `@${session.name} ` : ''}
 				onSend={(body, suggestOnly) => threads.reply(t.id, body, suggestOnly)}
+				below={(asked) => !t.debate && (
+					<Included
+						agents={t.agents}
+						asked={asked}
+						started={t.runs.map((r) => r.sessionId)}
+						onAdd={(addAgent) => void run(() => threads.update(t.id, { addAgent }))}
+						onRemove={(removeAgent) => void run(() => threads.update(t.id, { removeAgent }))}
+					/>
+				)}
 			/>
 			{agents.sessions.length > 1 && !t.debate && (
 				<Handoffs value={t.handoffs} onChange={(handoffs) => void run(() => threads.update(t.id, { handoffs }))} />
 			)}
 		</>
+	)
+}
+
+interface IncludedProps {
+	agents: { id: string; name: string; color: string }[]
+	/** Mentioned in the comment that is being written, which adds them. */
+	asked: SessionView[]
+	/** Agents that already had a turn here. */
+	started?: string[]
+	onAdd(id: string): void
+	onRemove(id: string): void
+}
+
+/** Shows and changes which agents belong to a conversation. */
+function Included({ agents: chosen, asked, started = [], onAdd, onRemove }: IncludedProps) {
+	const { agents } = useBoard()
+	if (agents.sessions.length < 2 && !chosen.length) return null
+	const isAsked = (id: string) => asked.some((s) => s.id === id)
+	const shown = [...chosen, ...asked.filter((s) => !chosen.some((a) => a.id === s.id))]
+	const others = agents.sessions.filter((s) => !s.paused && !shown.some((a) => a.id === s.id))
+	const waiting = chosen.filter((a) => !isAsked(a.id) && !started.includes(a.id))
+	return (
+		<div className="included" role="group" aria-label="Agents in this conversation">
+			<span className="muted" title="These agents are told about each other. Mentioning an agent adds it.">In this conversation:</span>
+			{shown.map((a) => (
+				<span key={a.id} className="agent">
+					<span className="dot square" style={{ background: a.color }} />@{a.name}
+					{!isAsked(a.id) && <button type="button" aria-label={`Take ${a.name} out of the conversation`} onClick={() => onRemove(a.id)}>✕</button>}
+				</span>
+			))}
+			{others.length > 0 && (
+				<select aria-label="Add an agent to the conversation" value="" onChange={(e) => onAdd(e.target.value)}>
+					<option value="" disabled>+ Add agent</option>
+					{others.map((s) => <option key={s.id} value={s.id}>@{s.name}</option>)}
+				</select>
+			)}
+			{waiting.length > 0 && <span className="muted hint">{waiting.map((a) => `@${a.name}`).join(', ')} will start when someone mentions {waiting.length === 1 ? 'it' : 'them'}.</span>}
+		</div>
 	)
 }
 

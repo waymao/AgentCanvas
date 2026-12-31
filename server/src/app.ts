@@ -227,6 +227,7 @@ export async function buildApp(config: Config) {
 		const b = board(req)
 		const body = parse(CreateThreadRequest, req.body)
 		if (body.pagePath && !(await b.pages.read(body.pagePath))) throw new HttpError(404, 'That page does not exist.')
+		for (const id of body.agents) runs.checkSession(b.id, agents.row(id), req.login.member)
 		const pageId = await pageOfItems(b, body.shapeIds)
 		return say(b, req.login.member, body.body, body.suggestOnly, null, (comment) => threads.create(b.id, { ...body, pageId }, comment))
 	})
@@ -242,9 +243,12 @@ export async function buildApp(config: Config) {
 	app.patch('/api/boards/:boardId/threads/:threadId', async (req) => {
 		const b = board(req)
 		const { id } = threads.get(b.id, param(req, 'threadId'))
-		const { resolved, handoffs } = parse(UpdateThreadRequest, req.body)
+		const { resolved, handoffs, addAgent, removeAgent } = parse(UpdateThreadRequest, req.body)
+		if (addAgent) runs.checkSession(b.id, agents.row(addAgent), req.login.member)
 		if (resolved !== undefined) threads.setResolved(id, req.login.member.id, resolved)
 		if (handoffs !== undefined) threads.setHandoffs(id, req.login.member.id, handoffs)
+		const changed = (addAgent ? threads.include(id, addAgent) : 0) + (removeAgent ? threads.exclude(id, removeAgent) : 0)
+		if (changed) threads.touch(id, req.login.member.id, 'thread.agents')
 		publish(id)
 		return { thread: threads.get(b.id, id) }
 	})

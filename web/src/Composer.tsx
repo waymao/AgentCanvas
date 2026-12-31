@@ -1,5 +1,5 @@
 import { COMMENT_MAX_LENGTH, mentionsIn, type SessionView } from '@ai-board/shared'
-import { type FormEvent, type KeyboardEvent, useMemo, useRef, useState } from 'react'
+import { type FormEvent, type KeyboardEvent, type ReactNode, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useBoard } from './BoardPage.tsx'
 import { useAction } from './useAction.ts'
@@ -13,9 +13,11 @@ interface Props {
 	/** Text to begin with, such as the @ name of the agent the thread talks to. */
 	start?: string
 	onSend(body: string, suggestOnly: boolean): Promise<unknown>
+	/** Shown under the box, given the agents that the text mentions. */
+	below?(asked: SessionView[]): ReactNode
 }
 
-export function Composer({ draftKey, label, start = '', onSend }: Props) {
+export function Composer({ draftKey, label, start = '', onSend, below }: Props) {
 	const { agents, openAgents } = useBoard()
 	const [body, setBody] = useState(drafts.get(draftKey) || start)
 	const [suggestOnly, setSuggestOnly] = useState(false)
@@ -73,6 +75,7 @@ export function Composer({ draftKey, label, start = '', onSend }: Props) {
 	}
 
 	return (
+		<>
 		<form className="composer" onSubmit={send}>
 			<div className="field">
 				{menu && (
@@ -113,6 +116,8 @@ export function Composer({ draftKey, label, start = '', onSend }: Props) {
 				<button className="primary" disabled={busy || !hasText(body, start)}>Send</button>
 			</div>
 		</form>
+		{below?.(hasText(body, start) ? asked : [])}
+		</>
 	)
 }
 

@@ -228,6 +228,8 @@ export interface Thread {
 	status: ThreadStatus
 	/** The agent that a person last asked here. Replies start with its @ name. */
 	sessionId: string | null
+	/** The agents in this conversation, which are told about each other. Mentioning one adds it. */
+	agents: { id: string; name: string; color: string }[]
 	/** How many turns agents may start for each other after each comment by a person. 0 means they cannot. */
 	handoffs: number
 	/** Agents that let the other agents of their owner read their folder here. */
@@ -357,10 +359,12 @@ export const CreateThreadRequest = z
 		body: commentBody,
 		suggestOnly: z.boolean().default(false),
 		handoffs: handoffs.default(HANDOFFS),
+		/** Agents to include besides those mentioned. They do not start until somebody mentions them. */
+		agents: z.array(z.string().max(100)).max(50).default([]),
 	})
 	.refine((r) => r.shapeIds.length > 0 || r.pagePath, 'Choose an item or a page to comment on')
 export const AddCommentRequest = z.object({ body: commentBody, suggestOnly: z.boolean().default(false) })
-export const UpdateThreadRequest = z.object({ resolved: z.boolean().optional(), handoffs: handoffs.optional() })
+export const UpdateThreadRequest = z.object({ resolved: z.boolean().optional(), handoffs: handoffs.optional(), addAgent: z.string().max(100).optional(), removeAgent: z.string().max(100).optional() })
 
 const boardName = z.string().trim().min(1, 'Give the board a name.').max(60)
 export const CreateBoardRequest = z.object({ name: boardName, private: z.boolean().default(false) })

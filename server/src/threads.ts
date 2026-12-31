@@ -72,7 +72,7 @@ export class Threads {
 		return this.view(row)
 	}
 
-	create(boardId: string, at: { pageId: string; shapeIds: string[]; pagePath?: string | null; quote?: string | null; quoteContext?: string | null; handoffs?: number }, comment: NewComment): string {
+	create(boardId: string, at: { pageId: string; shapeIds: string[]; pagePath?: string | null; quote?: string | null; quoteContext?: string | null; handoffs?: number; agents?: string[] }, comment: NewComment): string {
 		const id = randomUUID()
 		transaction(this.db, () => {
 			const rev = logEvent(this.db, comment.authorId, 'thread.created', id)
@@ -80,6 +80,7 @@ export class Threads {
 				VALUES (?, (SELECT coalesce(max(number), 0) + 1 FROM threads), ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				id, boardId, at.pageId, JSON.stringify([...new Set(at.shapeIds)]), at.pagePath ?? null, at.quote ?? null, at.quoteContext ?? null, at.handoffs ?? HANDOFFS, Date.now(), rev)
 			this.insertComment(id, comment)
+			for (const a of at.agents ?? []) this.include(id, a)
 		})
 		return id
 	}
@@ -101,6 +102,19 @@ export class Threads {
 	setHandoffs(id: string, memberId: string, turns: number) {
 		exec(this.db, 'UPDATE threads SET handoffs = ? WHERE id = ?', turns, id)
 		this.touch(id, memberId, 'thread.handoffs')
+	}
+
+	/** The agents that belong to the conversation. */
+	agents(threadId: string): Thread['agents'] {
+		return all(this.db, `SELECT members.id, name, color FROM thread_agents JOIN sessions ON sessions.id = session_id JOIN members ON members.id = session_id
+			WHERE thread_id = ? AND removed = 0 ORDER BY thread_agents.rowid`, threadId)
+	}
+	include(threadId: string, sessionId: string) {
+		return exec(this.db, 'INSERT OR IGNORE INTO thread_agents (thread_id, session_id) VALUES (?, ?)', threadId, sessionId)
+	}
+	/** It is no longer listed for the others. What it is doing goes on, and a mention brings it back. */
+	exclude(threadId: string, sessionId: string) {
+		return exec(this.db, 'DELETE FROM thread_agents WHERE thread_id = ? AND session_id = ?', threadId, sessionId)
 	}
 
 	/** Folders shared in a thread. One counts only while the agent itself still has access to that folder. */
@@ -181,7 +195,7 @@ export class Threads {
 		return {
 			id: r.id, number: r.number, boardId: r.board_id, pageId: r.page_id, shapeIds: JSON.parse(r.shape_ids) as string[],
 			pagePath: r.page_path, quote: r.quote, resolved: r.resolved === 1, status: statusOf(comments, runs, jobs, debate, monitors.length > 0),
-			sessionId: r.session_id, handoffs: r.handoffs, shares: this.shares(r.id), createdAt: r.created_at, rev: r.rev,
+			sessionId: r.session_id, agents: this.agents(r.id), handoffs: r.handoffs, shares: this.shares(r.id), createdAt: r.created_at, rev: r.rev,
 			comments, runs, jobs, monitors, debate, suggestions: this.suggestions(r.id), diff: this.diffView(r.id),
 		}
 	}
