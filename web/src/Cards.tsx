@@ -1,4 +1,4 @@
-import type { BranchInfo, DebateView, DiffView, JobView, RunView, SuggestionView, Thread } from '@ai-board/shared'
+import type { BranchInfo, DebateView, DiffView, JobView, MonitorView, RunView, SuggestionView, Thread } from '@ai-board/shared'
 import { type ReactNode, useEffect, useState } from 'react'
 import { api } from './api.ts'
 import { useBoard } from './BoardPage.tsx'
@@ -143,6 +143,25 @@ export function JobCard({ job }: { job: JobView }) {
 				{job.log && <pre className="log">{job.log.split('\n').slice(-60).join('\n')}</pre>}
 			</details>
 			{active && <div className="row"><Act onAct={() => api.stopJob(job.id)}>Stop</Act></div>}
+		</div>
+	)
+}
+
+const clock = (at: number) =>
+	new Date(at).toLocaleString(undefined, { ...(new Date(at).toDateString() !== new Date().toDateString() && { day: 'numeric', month: 'short' }), hour: '2-digit', minute: '2-digit' })
+const every = (minutes: number) => (minutes === 60 ? 'every hour' : minutes % 60 ? `every ${minutes} min` : `every ${minutes / 60} hours`)
+export function MonitorCard({ threadId, monitor: m }: { threadId: string; monitor: MonitorView }) {
+	const late = m.nextAt < Date.now()
+	return (
+		<div className="card">
+			<p><strong>@{m.agentName}</strong> <span className="muted">monitors this {every(m.minutes)} · next check {late ? 'soon' : `at ${clock(m.nextAt)}`}</span></p>
+			{m.lastAt && <p>{m.lastStatus} <span className="muted">· {clock(m.lastAt)}</span></p>}
+			<details>
+				<summary className="muted">What it watches</summary>
+				<p>{m.note}</p>
+				<p className="muted">Until {clock(m.until)} at the latest.</p>
+			</details>
+			<div className="row"><Act onAct={() => api.stopMonitoring(threadId, m.sessionId)}>Stop monitoring</Act></div>
 		</div>
 	)
 }

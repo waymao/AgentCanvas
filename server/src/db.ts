@@ -282,6 +282,25 @@ const MIGRATIONS = [
 		PRIMARY KEY (run_id, id)
 	) STRICT;
 	`,
+	`
+	-- What agents look at again and again, until it is over.
+	CREATE TABLE monitors (
+		thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+		session_id TEXT NOT NULL REFERENCES sessions(id),
+		minutes INTEGER NOT NULL,
+		note TEXT NOT NULL,
+		requested_by TEXT NOT NULL REFERENCES members(id),
+		level TEXT NOT NULL,
+		suggest_only INTEGER NOT NULL,
+		next_at INTEGER NOT NULL,
+		until INTEGER NOT NULL,
+		failures INTEGER NOT NULL DEFAULT 0,
+		last_run TEXT,
+		last_at INTEGER,
+		last_status TEXT,
+		PRIMARY KEY (thread_id, session_id)
+	) STRICT;
+	`,
 ]
 
 export type Db = DatabaseSync

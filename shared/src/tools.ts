@@ -50,7 +50,7 @@ interface ToolDef {
 	/** Whether it changes anything. */
 	writes: boolean
 	/** Only offered in this kind of turn. */
-	only?: 'debate'
+	only?: 'debate' | 'check'
 }
 
 export const TOOLS = {
@@ -180,6 +180,30 @@ export const TOOLS = {
 		}),
 		level: 'work',
 		writes: true,
+	},
+	monitor: {
+		description:
+			'Keep an eye on something, such as an experiment here or a job on a cluster. You are woken in this thread at this interval to look at it, until you call stop_monitoring. Use it when you are asked to monitor, watch or follow something. Never wait or sleep in a turn instead. Calling it again changes it. Each look costs a turn, so choose the interval by how fast things change; 30 to 60 minutes is usual for training.',
+		args: z.object({
+			every_minutes: z.number().int().min(10).max(1440),
+			note: z.string().min(1).max(2000).describe('For your later self: what to look at and how (job ids, hosts, log files, commands), what is worth reporting, and when you are done'),
+			days: z.number().positive().max(14).default(7).describe('Stop by itself after this long'),
+		}),
+		level: 'discuss',
+		writes: true,
+	},
+	stop_monitoring: {
+		description: 'Stop being woken for what you monitor in this thread. Call it once it has ended or no longer matters.',
+		args: z.object({}),
+		level: 'discuss',
+		writes: true,
+	},
+	nothing_new: {
+		description: 'End a scheduled check without a comment, because there is nothing people need to know yet. Then stop.',
+		args: z.object({ status: z.string().min(1).max(200).describe('Where it stands, in one short line, such as "Step 4,000 of 10,000, loss 0.31"') }),
+		level: 'discuss',
+		writes: true,
+		only: 'check',
 	},
 	submit_position: {
 		description: 'Give your position for this round of the debate. Call it exactly once, then stop.',

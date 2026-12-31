@@ -83,7 +83,8 @@ export interface RunView {
 	requestedBy: string
 	/** The agent that asked for this turn on that person's behalf. */
 	via: string | null
-	kind: 'message' | 'job' | 'debate'
+	/** A check is a look at something the agent monitors. */
+	kind: 'message' | 'job' | 'debate' | 'check'
 	state: RunState
 	level: Level
 	suggestOnly: boolean
@@ -141,6 +142,19 @@ export interface SuggestionView {
 }
 
 export type JobState = 'queued' | 'running' | 'done' | 'failed' | 'stopped' | 'lost'
+export interface MonitorView {
+	sessionId: string
+	agentName: string
+	minutes: number
+	/** What it watches, in the agent's words. */
+	note: string
+	nextAt: number
+	until: number
+	/** The last look that brought no news. */
+	lastAt: number | null
+	lastStatus: string | null
+}
+
 export interface JobView {
 	id: string
 	runId: string
@@ -225,6 +239,8 @@ export interface Thread {
 	runs: RunView[]
 	suggestions: SuggestionView[]
 	jobs: JobView[]
+	/** What agents look at again and again. */
+	monitors: MonitorView[]
 	debate: DebateView | null
 	diff: DiffView | null
 }

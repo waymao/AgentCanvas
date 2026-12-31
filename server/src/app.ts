@@ -252,6 +252,12 @@ export async function buildApp(config: Config) {
 		publish(id)
 		return { thread: threads.get(b.id, id) }
 	})
+	app.delete('/api/threads/:threadId/monitors/:sessionId', async (req) => {
+		const thread = threads.row(param(req, 'threadId'))
+		boards.check(req.login.member, thread.board_id)
+		runs.monitors.stop(req.login.member, thread.id, param(req, 'sessionId'))
+		return { ok: true }
+	})
 	app.post('/api/threads/:threadId/stop', async (req) => {
 		const thread = threads.row(param(req, 'threadId'))
 		boards.check(req.login.member, thread.board_id)

@@ -21,7 +21,7 @@ import { runTurn, type TurnOptions } from './turn.ts'
 
 const BEAT_MS = Number(process.env.AI_BOARD_BEAT_MS || 2000)
 /** Tools that give the person an answer. */
-const ANSWERS = ['reply', 'ask', 'submit_position']
+const ANSWERS = ['reply', 'ask', 'submit_position', 'nothing_new']
 /** What a turn can use: its folder, the folders shared with it, and a place for the files it opens. */
 interface Reach { folder: WorkFolder | null; shared: Mount[]; received: string | null }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -152,7 +152,7 @@ export class AgentServer {
 				// Models sometimes stop without a word. One reminder is usually enough.
 				const tool = run.tools.includes('submit_position') ? 'submit_position' : 'reply'
 				steps.nextPart()
-				out = await runTurn(this.adapter, { ...options, prompt: `You stopped without answering. Finish what is left, then call the board tool ${tool} once.`, cliSessionId: out.cliSessionId, fork: false })
+				out = await runTurn(this.adapter, { ...options, prompt: `You stopped without answering. Finish what is left, then call the board tool ${tool} once${run.tools.includes('nothing_new') ? ', or nothing_new if there is no news' : ''}.`, cliSessionId: out.cliSessionId, fork: false })
 			}
 			sessionId = out.cliSessionId
 			const workspace = run.level === 'work' ? this.config.workspaces.get(run.workspace!) : undefined

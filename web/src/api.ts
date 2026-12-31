@@ -69,6 +69,7 @@ export const api = {
 	build: () => request<{ script: string | null }>('GET', '/build').then((r) => r.script),
 	branches: (threadId: string) => request<{ branches: BranchInfo[] }>('GET', `/threads/${threadId}/branches`).then((r) => r.branches),
 	merge: (threadId: string, into: string, commit: string | null) => request<MergeResult>('POST', `/threads/${threadId}/merge`, { into, commit }),
+	stopMonitoring: (threadId: string, sessionId: string) => request('DELETE', `/threads/${threadId}/monitors/${sessionId}`),
 	stopThread: (id: string) => request('POST', `/threads/${id}/stop`),
 	run: (id: string, action: z.input<typeof RunAction>['action']) => request<{ undone?: number; skipped?: number }>('POST', `/runs/${id}`, { action }),
 	suggestion: (id: string, action: z.input<typeof SuggestionAction>['action']) => request('POST', `/suggestions/${id}`, { action }),

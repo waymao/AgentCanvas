@@ -11,7 +11,8 @@ import type { Boards } from './boards.ts'
 import { Canvas, type ItemChange } from './canvas.ts'
 import { all, type Db, exec, logEvent, one, transaction } from './db.ts'
 import { HttpError } from './errors.ts'
-import { jobPrompt, messagePrompt, type PromptComment } from './prompt.ts'
+import { Monitors } from './monitors.ts'
+import { checkPrompt, jobPrompt, messagePrompt, type PromptComment } from './prompt.ts'
 import { RunSteps } from './steps.ts'
 import type { ThreadRow, Threads } from './threads.ts'
 
@@ -22,7 +23,7 @@ export interface RunRow {
 	id: string
 	thread_id: string
 	session_id: string
-	kind: 'message' | 'job' | 'debate'
+	kind: 'message' | 'job' | 'debate' | 'check'
 	state: string
 	level: Level
 	requested_by: string
@@ -52,6 +53,7 @@ export class Runs {
 	readonly agents: Agents
 	readonly boards: Boards
 	readonly steps: RunSteps
+	readonly monitors = new Monitors(this)
 	private readonly publish: (threadId: string) => void
 	private readonly leaseMs: number
 	private readonly waiting = new Map<string, Set<() => void>>()
@@ -70,6 +72,11 @@ export class Runs {
 		exec(this.db, "UPDATE runs SET lease_until = ? WHERE state = 'running'", Date.now() + this.leaseMs)
 		this.reaper = setInterval(() => {
 			for (const run of all<RunRow>(this.db, "SELECT * FROM runs WHERE state = 'running' AND lease_until < ?", Date.now())) this.lost(run)
+			try {
+				this.monitors.tick()
+			} catch (e) {
+				console.error('Could not start the checks that are due:', e)
+			}
 		}, this.leaseMs / 6)
 	}
 
@@ -118,7 +125,7 @@ export class Runs {
 	}
 
 	private turnsToday = (threadId: string) =>
-		one<{ n: number }>(this.db, "SELECT count(*) AS n FROM runs WHERE thread_id = ? AND kind <> 'debate' AND created_at > ?", threadId, Date.now() - 86_400_000)!.n
+		one<{ n: number }>(this.db, "SELECT count(*) AS n FROM runs WHERE thread_id = ? AND kind NOT IN ('debate', 'check') AND created_at > ?", threadId, Date.now() - 86_400_000)!.n
 
 	/** Turns that agents may still start for each other before a person has to speak again. */
 	private handoffsLeft(thread: ThreadRow) {
@@ -248,7 +255,7 @@ export class Runs {
 		if (run.kind === 'debate') return this.debates.toolsFor(run)
 		return (Object.keys(TOOLS) as ToolName[]).filter((name) => {
 			const tool = TOOLS[name]
-			return !('only' in tool) && lowerLevel(tool.level, run.level) === tool.level
+			return (!('only' in tool) || tool.only === run.kind) && lowerLevel(tool.level, run.level) === tool.level
 		})
 	}
 
@@ -264,6 +271,7 @@ export class Runs {
 			hasPictures: selected.some((s) => ['draw', 'highlight', 'line', 'image'].includes(s.type)),
 			team: run.kind === 'debate' ? null : this.team(run, thread),
 			page: thread.page_path ? this.page(run, thread, thread.page_path) : null,
+			monitor: run.kind === 'debate' ? null : (this.monitors.of(run) ?? null),
 		}
 	}
 	/** The page a thread is about. The first turn gets all of it, so the agent sees a selected passage in its place. */
@@ -331,6 +339,11 @@ export class Runs {
 		const comments = this.comments(thread.id, seen, upto, seen ? { exceptBy: session.id } : {})
 		const base = this.base(run, session, thread)
 		if (run.kind === 'message') return messagePrompt({ ...base, comments, firstTime: seen === 0, via: run.chain && run.subject ? this.names()(run.subject) : null })
+		if (run.kind === 'check') {
+			const jobs = all<{ title: string; state: string; log: string }>(this.db, `SELECT title, jobs.state, log FROM jobs JOIN runs ON runs.id = run_id
+				WHERE jobs.thread_id = ? AND session_id = ? AND jobs.state IN ('queued', 'running') ORDER BY jobs.created_at LIMIT 5`, thread.id, session.id)
+			return checkPrompt({ ...base, comments, jobs })
+		}
 		const job = one<{ title: string; command: string; state: string; exit_code: number | null; log: string; started_at: number; ended_at: number }>(this.db, 'SELECT * FROM jobs WHERE id = ?', run.subject)!
 		const minutes = Math.round((job.ended_at - job.started_at) / 6000) / 10
 		const outcome = job.state === 'lost' ? 'it was lost, probably because the machine restarted' : job.state === 'done' ? `it succeeded after ${minutes} min` : `it failed with exit code ${job.exit_code} after ${minutes} min`
@@ -381,7 +394,7 @@ export class Runs {
 		if (r.outcome === 'done' && !cancelled && run.kind !== 'debate') {
 			// A request always gets an answer, even if the agent forgot to call reply.
 			const replied = one(this.db, "SELECT 1 FROM comments WHERE run_id = ? AND kind IN ('comment', 'question')", runId)
-			if (!replied) {
+			if (!replied && !this.monitors.quiet(run)) {
 				this.threads.addComment(run.thread_id, { authorId: run.session_id, runId, body: r.final.trim() || '(finished without a message)' })
 				this.handOff(run, r.final)
 			}
@@ -398,6 +411,7 @@ export class Runs {
 
 	private finished(run: RunRow, final = '', cliSessionId: string | null = null) {
 		if (run.kind === 'debate') this.debates.ended(this.row(run.id), final, cliSessionId)
+		this.monitors.checked(run, this.row(run.id).state)
 		this.changed(run.thread_id, run.session_id, 'run.ended')
 		this.agentsChanged()
 		this.wakeSession(run.session_id)
@@ -472,13 +486,14 @@ export class Runs {
 	/** Stops everything that belongs to a thread. */
 	stopThread(threadId: string) {
 		this.debates.stopThread(threadId)
+		if (this.monitors.endThread(threadId)) this.changed(threadId, null, 'monitors.stopped')
 		for (const run of all<RunRow>(this.db, "SELECT * FROM runs WHERE thread_id = ? AND state IN ('queued', 'approval', 'running')", threadId)) this.stopRun(run)
 		if (exec(this.db, "UPDATE jobs SET stop_requested = 1 WHERE thread_id = ? AND state IN ('queued', 'running')", threadId)) this.changed(threadId, null, 'jobs.stopping')
 	}
 	/** Stops everything on one board, or on all of them. */
 	stopEverything(boardId: string | null = null) {
 		for (const { id } of all<{ id: string }>(this.db, `SELECT id FROM threads WHERE (? IS NULL OR board_id = ?) AND id IN (SELECT thread_id FROM runs WHERE state IN ('queued', 'approval', 'running')
-			UNION SELECT thread_id FROM jobs WHERE state IN ('queued', 'running') UNION SELECT thread_id FROM debates WHERE state IN ('running', 'paused'))`, boardId, boardId)) this.stopThread(id)
+			UNION SELECT thread_id FROM jobs WHERE state IN ('queued', 'running') UNION SELECT thread_id FROM monitors UNION SELECT thread_id FROM debates WHERE state IN ('running', 'paused'))`, boardId, boardId)) this.stopThread(id)
 	}
 
 	/** Stops the work of people who can no longer open a board, and that of their agents. */
@@ -487,6 +502,7 @@ export class Runs {
 		const rows = all<Row>(this.db, `SELECT threads.id AS thread_id, work.asker, sessions.owner_id AS owner FROM (
 				SELECT thread_id, requested_by AS asker, session_id FROM runs WHERE state IN ('queued', 'approval', 'running')
 					OR id IN (SELECT run_id FROM jobs WHERE state IN ('queued', 'running')) OR subject IN (SELECT id FROM debates WHERE state IN ('running', 'paused'))
+				UNION SELECT thread_id, requested_by, session_id FROM monitors
 				UNION SELECT thread_id, started_by, summarizer_id FROM debates WHERE state IN ('running', 'paused') AND summarizer_id IS NOT NULL
 			) AS work JOIN threads ON threads.id = work.thread_id JOIN sessions ON sessions.id = work.session_id WHERE threads.board_id = ?`, boardId)
 		const outside = rows.filter((r) => !this.boards.mayOpen(boardId, r.asker) || !this.boards.mayOpen(boardId, r.owner))
@@ -509,7 +525,7 @@ export class Runs {
 	retry(member: Member, id: string) {
 		const run = this.row(id)
 		this.control(member, run)
-		if (!['failed', 'interrupted', 'cancelled'].includes(run.state) || run.kind === 'debate') throw new HttpError(409, 'This turn cannot be retried.')
+		if (!['failed', 'interrupted', 'cancelled'].includes(run.state) || run.kind === 'debate' || (run.kind === 'check' && !this.monitors.of(run))) throw new HttpError(409, 'This turn cannot be retried.')
 		const session = this.agents.row(run.session_id)
 		this.checkSession(this.threads.row(run.thread_id).board_id, session, member)
 		if (run.kind === 'message') {

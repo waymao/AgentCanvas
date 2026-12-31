@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { type Editor, useValue } from 'tldraw'
 import { api } from './api.ts'
 import { type Panel, useBoard } from './BoardPage.tsx'
-import { Act, ChangesBar, DebateCard, DiffCard, JobCard, RunCard, STATUS, SuggestionCard } from './Cards.tsx'
+import { Act, ChangesBar, DebateCard, DiffCard, JobCard, MonitorCard, RunCard, STATUS, SuggestionCard } from './Cards.tsx'
 import { Composer } from './Composer.tsx'
 import { DebateForm } from './DebateForm.tsx'
 import { itemsOf } from './items.ts'
@@ -125,7 +125,7 @@ function OpenThread({ editor, thread: t }: { editor: Editor; thread: Thread }) {
 	useEffect(() => {
 		// No implicit return: newer browsers return a promise here, which React would take for a cleanup.
 		end.current?.scrollIntoView({ block: 'nearest' })
-	}, [t.comments.length, active.length, t.suggestions.length, t.jobs.length])
+	}, [t.comments.length, active.length, t.suggestions.length, t.jobs.length, t.monitors.length])
 
 	const session = agents.sessions.find((s) => s.id === t.sessionId)
 	const last = (runId: string) => t.comments.findLast((c) => c.runId === runId)?.id
@@ -134,11 +134,13 @@ function OpenThread({ editor, thread: t }: { editor: Editor; thread: Thread }) {
 			const turn = t.runs.find((r) => r.id === c.runId)
 			return { at: c.createdAt, key: c.id, node: <CommentView comment={c}>{turn && last(turn.id) === c.id && <ChangesBar run={turn} />}</CommentView> }
 		}),
-		...t.runs.filter((r) => !active.includes(r) && !last(r.id) && r.state !== 'done').map((r) => ({ at: r.endedAt ?? r.createdAt, key: r.id, node: <><RunCard run={r} /><ChangesBar run={r} /></> })),
+		...t.runs.filter((r) => !active.includes(r) && !last(r.id) && r.state !== 'done' && (r.kind !== 'check' || r === lastCheck)).map((r) => ({ at: r.endedAt ?? r.createdAt, key: r.id, node: <><RunCard run={r} /><ChangesBar run={r} /></> })),
 		...t.jobs.map((j) => ({ at: j.createdAt, key: j.id, node: <JobCard job={j} /> })),
 	].sort((a, b) => a.at - b.at)
 	const suggestions = [...t.suggestions].sort((a, b) => Number(a.state === 'open') - Number(b.state === 'open'))
-	const busy = active.length > 1 || t.jobs.some((j) => j.state === 'running' || j.state === 'queued')
+	const busy = active.length > 1 || t.jobs.some((j) => j.state === 'running' || j.state === 'queued') || t.monitors.length > 0
+	// Of failed checks, only the newest matters.
+	const lastCheck = t.runs.findLast((r) => r.kind === 'check')
 
 	return (
 		<>
@@ -161,6 +163,7 @@ function OpenThread({ editor, thread: t }: { editor: Editor; thread: Thread }) {
 				{entries.map((e) => <div key={e.key}>{e.node}</div>)}
 				{suggestions.map((s) => <SuggestionCard key={s.id} suggestion={s} />)}
 				{t.diff && <DiffCard threadId={t.id} diff={t.diff} />}
+				{t.monitors.map((m) => <MonitorCard key={m.sessionId} threadId={t.id} monitor={m} />)}
 				{active.map((r) => <RunCard key={r.id} run={r} />)}
 				<div ref={end} />
 			</div>

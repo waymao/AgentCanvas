@@ -39,7 +39,7 @@ export interface AgentJob {
 }
 
 /** Raise this when agent servers have to be restarted to work well with the board. */
-export const AGENT_PROTOCOL = 4
+export const AGENT_PROTOCOL = 5
 
 /** What the board wants to know from an agent server, on behalf of its owner. */
 export type Question =

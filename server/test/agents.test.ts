@@ -753,3 +753,90 @@ test('agents open PDFs that are on their board, and nothing else through them', 
 	expect((await get(other)).statusCode).toBe(404)
 	expect((await get('00000000-0000-4000-8000-000000000000')).statusCode).toBe(404)
 })
+
+test('an agent monitors something: quiet looks, news, and an end', async () => {
+	const { agent, ids: [id] } = await Agent.connect(ann, 'helper')
+	const { id: thread } = await ann.ask([note('Run 7')], '@helper watch run 7')
+	const look = () => server.runs.threads.get('main', thread)
+	const MIN = 60_000
+	const ask = (await agent.claim())!
+	expect(ask.tools).toContain('monitor')
+	expect(ask.tools).not.toContain('nothing_new')
+	expect((await agent.tool(ask.id, 'monitor', { every_minutes: 1, note: 'x' })).error).toBe(true)
+	expect((await agent.tool(ask.id, 'monitor', { every_minutes: 30, note: 'Look at log.txt', days: 1 })).text).toContain('every 30 minutes')
+	await agent.tool(ask.id, 'reply', { markdown: 'I watch it.' })
+	await agent.done(ask.id)
+	const now = Date.now()
+	expect(look()).toMatchObject({ status: 'experiment', monitors: [{ sessionId: id, minutes: 30, note: 'Look at log.txt', lastStatus: null }] })
+
+	// Not before its time, and never twice at once.
+	server.runs.monitors.tick(now + 20 * MIN)
+	expect(await agent.claim()).toBeNull()
+	server.runs.monitors.tick(now + 31 * MIN)
+	server.runs.monitors.tick(now + 90 * MIN)
+	const first = (await agent.claim())!
+	expect(first.prompt).toContain('scheduled check')
+	expect(first.prompt).toContain('Look at log.txt')
+	expect(first.tools).toContain('nothing_new')
+	// It cannot make itself go on for longer.
+	const { until } = look().monitors[0]!
+	await agent.tool(first.id, 'monitor', { every_minutes: 60, note: 'Look at log.txt', days: 14 })
+	expect(look().monitors[0]).toMatchObject({ minutes: 60, until })
+	await agent.tool(first.id, 'nothing_new', { status: 'Step 10 of 20' })
+	await agent.done(first.id)
+	expect(look().comments).toHaveLength(2)
+	expect(look().monitors[0]).toMatchObject({ lastStatus: 'Step 10 of 20' })
+	expect(await agent.claim()).toBeNull()
+
+	server.runs.monitors.tick(now + 200 * MIN)
+	const second = (await agent.claim())!
+	expect(second.prompt).toContain('Step 10 of 20')
+	await agent.tool(second.id, 'stop_monitoring', {})
+	await agent.tool(second.id, 'reply', { markdown: 'It ended.' })
+	await agent.done(second.id)
+	expect(look()).toMatchObject({ status: 'reported', monitors: [] })
+	expect(look().comments.at(-1)!.body).toBe('It ended.')
+})
+
+test('monitoring ends with its thread, its time, a person, or repeated failures', async () => {
+	const { agent, ids: [id] } = await Agent.connect(ann, 'helper')
+	const start = async () => {
+		const { id: thread } = await ann.ask([note('Run')], '@helper watch')
+		const run = (await agent.claim())!
+		await agent.tool(run.id, 'monitor', { every_minutes: 10, note: 'It' })
+		await agent.done(run.id)
+		return { thread, look: () => server.runs.threads.get('main', thread) }
+	}
+	const { tick } = { tick: (minutes: number) => server.runs.monitors.tick(Date.now() + minutes * 60_000) }
+
+	const failing = await start()
+	for (let i = 1; i <= 3; i++) {
+		tick(i * 11)
+		const run = (await agent.claim())!
+		await agent.done(run.id, { outcome: 'failed', error: 'No quota' })
+	}
+	expect(failing.look().monitors).toEqual([])
+	expect(failing.look().comments.at(-1)!.body).toContain('3 checks in a row failed')
+
+	const old = await start()
+	tick(8 * 24 * 60)
+	expect(old.look().monitors).toEqual([])
+	expect(old.look().comments.at(-1)!.body).toContain('its time was up')
+	expect(await agent.claim()).toBeNull()
+
+	const resolved = await start()
+	await ann.ok('PATCH', `/api/boards/main/threads/${resolved.thread}`, { resolved: true })
+	tick(0)
+	expect(resolved.look().monitors).toEqual([])
+
+	// Stopping also takes back a check that has not started.
+	const stopped = await start()
+	tick(11)
+	await ann.ok('DELETE', `/api/threads/${stopped.thread}/monitors/${id}`)
+	expect(stopped.look().monitors).toEqual([])
+	expect(await agent.claim()).toBeNull()
+
+	const all = await start()
+	await ann.ok('POST', `/api/threads/${all.thread}/stop`)
+	expect(all.look().monitors).toEqual([])
+})

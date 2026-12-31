@@ -5,6 +5,7 @@ import type {
 import { HANDOFFS } from '@ai-board/shared'
 import { all, type Db, exec, logEvent, one, transaction } from './db.ts'
 import { HttpError } from './errors.ts'
+import { monitorsOf } from './monitors.ts'
 
 export interface ThreadRow {
 	id: string
@@ -176,11 +177,12 @@ export class Threads {
 		const runs = this.runs(r.id)
 		const jobs = this.jobs(r.id)
 		const debate = this.debate(r.id)
+		const monitors = monitorsOf(this.db, r.id)
 		return {
 			id: r.id, number: r.number, boardId: r.board_id, pageId: r.page_id, shapeIds: JSON.parse(r.shape_ids) as string[],
-			pagePath: r.page_path, quote: r.quote, resolved: r.resolved === 1, status: statusOf(comments, runs, jobs, debate),
+			pagePath: r.page_path, quote: r.quote, resolved: r.resolved === 1, status: statusOf(comments, runs, jobs, debate, monitors.length > 0),
 			sessionId: r.session_id, handoffs: r.handoffs, shares: this.shares(r.id), createdAt: r.created_at, rev: r.rev,
-			comments, runs, jobs, debate, suggestions: this.suggestions(r.id), diff: this.diffView(r.id),
+			comments, runs, jobs, monitors, debate, suggestions: this.suggestions(r.id), diff: this.diffView(r.id),
 		}
 	}
 
@@ -247,7 +249,7 @@ function actionOf(edit: string | null) {
 	return text[0]!.toUpperCase() + text.slice(1)
 }
 
-function statusOf(comments: Comment[], runs: RunView[], jobs: JobView[], debate: DebateView | null): ThreadStatus {
+function statusOf(comments: Comment[], runs: RunView[], jobs: JobView[], debate: DebateView | null, monitored: boolean): ThreadStatus {
 	const has = (state: RunView['state']) => runs.some((r) => r.state === state)
 	if (has('approval')) return 'approval'
 	if (has('running') || debate?.state === 'running') return 'running'
@@ -256,6 +258,7 @@ function statusOf(comments: Comment[], runs: RunView[], jobs: JobView[], debate:
 	const last = comments.at(-1)
 	if (last?.kind === 'question') return 'waiting'
 	const lastRun = runs.at(-1)
+	if (monitored && (lastRun?.kind === 'check' || lastRun?.state === 'done')) return 'experiment'
 	if (!lastRun) return 'open'
 	return lastRun.state === 'failed' || lastRun.state === 'interrupted' ? 'failed' : 'reported'
 }

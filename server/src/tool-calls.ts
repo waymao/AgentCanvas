@@ -313,6 +313,19 @@ export class ToolCalls {
 	private open_file = (): ToolResult => ({ text: 'The agent server could not open that file. It may need a restart.', error: true })
 	private share_folder = (): ToolResult => ({ text: 'The agent server could not share your folder. It may need a restart.', error: true })
 
+	private monitor = (run: RunRow, a: ToolArgs<'monitor'>): ToolResult => {
+		const until = this.runs.monitors.start(run, a)
+		return { text: `You will be woken every ${a.every_minutes} minutes, until ${until.toISOString().slice(0, 16)}Z at the latest. Do not wait for it. Say in your reply what you watch and how often.` }
+	}
+	private stop_monitoring = (run: RunRow): ToolResult => {
+		if (!this.runs.monitors.end(run)) throw new ToolError('You are not monitoring anything in this thread.')
+		return { text: 'Stopped. Say in your reply how it ended.' }
+	}
+	private nothing_new = (run: RunRow, a: ToolArgs<'nothing_new'>): ToolResult => {
+		if (!this.runs.monitors.nothingNew(run, a.status)) throw new ToolError('This is no longer monitored. Call reply instead.')
+		return { text: 'Noted. Stop now.' }
+	}
+
 	private start_job = (run: RunRow, a: ToolArgs<'start_job'>): ToolResult => {
 		const session = this.runs.agents.row(run.session_id)
 		const workspace = this.runs.agents.servers().find((s) => s.id === session.server_id)?.workspaces.find((w) => w.name === session.workspace)
