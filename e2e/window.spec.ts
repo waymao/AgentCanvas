@@ -87,9 +87,9 @@ test('a page opens in a fixed window over a grey board, or full screen', async (
 	await text.click()
 	await ana.keyboard.press('Escape')
 	expect(await box()).toEqual(last)
+	// The page is still open after a reload.
 	await ana.reload()
-	await open()
-	await ana.locator('.panel').getByRole('button', { name: 'Close comments' }).click()
+	await expect(text).toContainText('Another line')
 	expect(await box()).toEqual(last)
 	expect(board.pageErrors).toEqual([])
 })

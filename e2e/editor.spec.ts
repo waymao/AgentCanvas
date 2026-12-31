@@ -128,6 +128,7 @@ test('pages are edited as formatted text, and agents are asked about a selection
 	expect(await width('.panel')).toBeCloseTo(panel - 60, -1)
 	await shot('resized')
 	await ana.reload()
+	await ana.getByRole('button', { name: 'Close page' }).click()
 	await ana.getByRole('button', { name: /^Comments/ }).click()
 	expect(await width('.panel')).toBeCloseTo(panel - 60, -1)
 

@@ -27,6 +27,7 @@ import {
 import { ApiError, api } from './api.ts'
 import { AccountMenu } from './AccountMenu.tsx'
 import { AgentsDialog } from './AgentsDialog.tsx'
+import { usePageInAddress } from './address.ts'
 import { AgentView } from './AgentView.tsx'
 import { addPdfs, BoardImageUtil, chooseMedia, handlePdfs, type Pdf, pdfOf } from './pdf.ts'
 import { PdfView } from './PdfView.tsx'
@@ -156,7 +157,7 @@ export function BoardPage({ me, board, refreshBoards, onSignedOut }: Props) {
 		return () => removeEventListener('board-open-pdf', open)
 	}, [])
 	const [inspected, setInspected] = useState<{ sessionId: string; runId: string | null } | null>(null)
-	const [page, setPage] = useState<string | null>(null)
+	const [page, setPage] = usePageInAddress(board.id)
 	const [pageVersion, setPageVersion] = useState(0)
 	const [panel, setPanel] = useState<Panel>({ at: 'closed' })
 	const [editor, setEditor] = useState<Editor | null>(null)
@@ -224,6 +225,12 @@ export function BoardPage({ me, board, refreshBoards, onSignedOut }: Props) {
 		if (connection !== 'loading') void load()
 	}, [connection, load])
 
+	useEffect(() => {
+		// Otherwise keys such as Delete still go to the items behind the page.
+		if (page) editor?.blur()
+		else editor?.focus()
+	}, [page, editor])
+
 	const context = useMemo(
 		() => ({
 			me, board, refreshBoards, threads, panel, setPanel, onSignedOut, agents, pageVersion,
@@ -232,15 +239,12 @@ export function BoardPage({ me, board, refreshBoards, onSignedOut }: Props) {
 			inspect: (sessionId: string, runId?: string) => setInspected({ sessionId, runId: runId ?? null }),
 			openPage: (path: string | null) => {
 				setPage(path)
-				// Otherwise keys such as Delete still go to the items behind the page.
-				if (path) editor?.blur()
-				else editor?.focus()
 				// On a phone the panel covers the page.
 				if (path && matchMedia('(max-width: 700px)').matches) setPanel({ at: 'closed' })
 			},
 			show: (shapeIds: string[]) => { if (editor) showItems(editor, itemsOf(editor, shapeIds)) },
 		}),
-		[me, board, refreshBoards, threads, panel, onSignedOut, agents, pageVersion, editor]
+		[me, board, refreshBoards, threads, panel, onSignedOut, agents, pageVersion, editor, setPage]
 	)
 
 	if (store.status === 'error') {
