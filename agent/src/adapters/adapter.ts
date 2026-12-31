@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { type Cli, type FoundSession, type Level, TOOLS, type ToolName } from '@ai-board/shared'
+import { type Cli, type FoundSession, type Level, type Step, TOOLS, type ToolName } from '@ai-board/shared'
 import type { Mount } from '../sandbox.ts'
 
 export interface Turn {
@@ -25,6 +25,15 @@ export interface Outcome {
 	error: string | null
 	/** Set when the CLI says the turn ended, one way or the other. */
 	ended: boolean
+}
+
+/** News about one step, found by its id. Only what is given changes. */
+export interface StepChange extends Partial<Pick<Step, 'kind' | 'text' | 'state'>> {
+	id: string
+	/** For text that arrives in pieces. */
+	moreText?: string
+	input?: string
+	output?: string
 }
 
 export interface Command {
@@ -52,8 +61,8 @@ export interface Adapter {
 	opensPages: boolean
 	version(): Promise<string>
 	command(turn: Turn): Command
-	/** Reads one line of the CLI's JSON output. Returns a progress line for people, if there is one. */
-	read(line: any, out: Outcome): string | null
+	/** Reads one line of the CLI's JSON output. Returns what it says about the steps of the turn. */
+	read(line: any, out: Outcome): StepChange[]
 	findSessions(query: string): Promise<FoundSession[]>
 	/** Deletes sessions for good. Only for sessions that this program made for a test. */
 	forget(ids: string[]): Promise<void>
@@ -81,6 +90,21 @@ const LABELS: Record<ToolName, string> = {
 export const LOCAL_HOSTS = ['localhost', '127.0.0.1', '0.0.0.0', '[::1]']
 export const searching = (query?: string) => (query ? `Searching the web for "${short(query, 120)}"` : 'Searching the web')
 export const opening = (url?: string) => (url ? `Opening ${short(url, 160)}` : 'Opening a web page')
+
+/** Arguments of a tool, readable for people. */
+export const fields = (args: unknown) =>
+	Object.entries((args ?? {}) as Record<string, unknown>).filter(([, v]) => v !== undefined && v !== null)
+		.map(([k, v]) => (typeof v === 'string' ? `${k}:${v.includes('\n') ? '\n' : ' '}${v}` : `${k}: ${JSON.stringify(v, null, 2)}`)).join('\n')
+/** The text of an answer from a tool. */
+export const contentText = (content: unknown): string =>
+	typeof content === 'string' ? content : Array.isArray(content) ? content.map((c) => (c?.type === 'text' ? c.text : c?.type === 'image' ? '[picture]' : '')).filter(Boolean).join('\n') : ''
+/** A call of one of the board's tools, or of ours. */
+export const boardTool = (name: string, args: any): Pick<StepChange, 'kind' | 'text' | 'input'> => {
+	if (name === 'run_command') return command(String(args?.command ?? ''))
+	if (name === 'open_page') return { kind: 'web', text: opening(args?.url), input: args?.url ?? '' }
+	return { kind: 'tool', text: toolLabel(name) ?? name, input: fields(args) }
+}
+export const command = (line: string) => ({ kind: 'command' as const, text: `Running ${short(line, 160)}`, input: line })
 
 export const toolLabel = (name: string) => (name in TOOLS ? LABELS[name as ToolName] : null)
 export const short = (text: string, max = 200) => {

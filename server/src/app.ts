@@ -267,6 +267,8 @@ export async function buildApp(config: Config) {
 		const { into, commit } = parse(MergeRequest, req.body)
 		return runs.merge(req.login.member, thread.id, into, commit ?? null)
 	})
+	app.get('/api/runs/:id/steps', async (req) => runs.steps.ofRun(req.login.member, within(req, 'runs'), Number((req.query as { after?: string }).after) || 0))
+	app.get('/api/sessions/:id/runs', async (req) => ({ runs: runs.steps.ofSession(req.login.member, param(req, 'id')) }))
 	app.post('/api/runs/:id', async (req) => {
 		const { action } = parse(RunAction, req.body)
 		const id = within(req, 'runs')
@@ -392,9 +394,9 @@ export async function buildApp(config: Config) {
 		agents.answered(req.agentServer, body.requestId, body.branches ?? body.merged, body.error)
 		return { ok: true }
 	})
-	app.post('/agent/runs/:id/beat', async (req) => {
+	app.post('/agent/runs/:id/beat', { bodyLimit: 8 * 1024 * 1024 }, async (req) => {
 		const body = parse(BeatRequest, req.body)
-		return runs.beat(req.agentServer, param(req, 'id'), body.progress, body.cliSessionId)
+		return runs.beat(req.agentServer, param(req, 'id'), body.progress, body.cliSessionId, body.steps)
 	})
 	app.post('/agent/runs/:id/tools/:name', async (req) => {
 		const { callId, args } = parse(ToolCallRequest, req.body)

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { isAbsolute, join, normalize } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { Level } from '@ai-board/shared'
-import type { Adapter, Outcome } from './adapters/adapter.ts'
+import type { Adapter, Outcome, StepChange } from './adapters/adapter.ts'
 import { HOME } from './config.ts'
 import type { WorkFolder } from './folders.ts'
 import { type CallTool, serveTools } from './mcp.ts'
@@ -25,7 +25,7 @@ export interface TurnOptions {
 	folder: WorkFolder | null
 	tools: string[]
 	call: CallTool
-	onProgress(line: string): void
+	onStep(change: StepChange): void
 	stop: AbortSignal
 	maxMinutes: number
 }
@@ -94,8 +94,7 @@ function watch(adapter: Adapter, argv: string[], stdin: string, o: TurnOptions):
 		createInterface({ input: child.stdout }).on('line', (line) => {
 			if (!line.startsWith('{')) return
 			try {
-				const progress = adapter.read(JSON.parse(line), out)
-				if (progress) o.onProgress(progress)
+				for (const change of adapter.read(JSON.parse(line), out)) o.onStep(change)
 			} catch {
 				// A line that is not JSON after all.
 			}

@@ -1,7 +1,7 @@
 import { realpathSync, rmdirSync, rmSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { HOME } from '../config.ts'
-import { type Adapter, bridge, isId, LOCAL_HOSTS, matches, opening, output, searching, short, toolLabel, which } from './adapter.ts'
+import { type Adapter, boardTool, bridge, command, contentText, fields, isId, LOCAL_HOSTS, matches, opening, output, searching, short, type StepChange, which } from './adapter.ts'
 import { collect, firstRecords, sessionFiles } from './sessions.ts'
 
 const STATE = join(HOME, '.claude')
@@ -10,6 +10,15 @@ const WEB = ['WebSearch', 'WebFetch']
 const TOOLS = { discuss: WEB, read: ['Read', 'Grep', 'Glob', ...WEB], work: ['Bash', 'Read', 'Edit', 'Write', 'Grep', 'Glob', ...WEB] }
 
 const textOf = (content: any): string => (typeof content === 'string' ? content : (content?.find?.((b: any) => b.type === 'text')?.text ?? ''))
+
+/** What a tool of Claude Code does, for people. */
+function use(name: string, input: any): Pick<StepChange, 'kind' | 'text' | 'input'> {
+	if (name.startsWith('mcp__board__')) return boardTool(name.slice('mcp__board__'.length), input)
+	if (name === 'Bash') return command(input.command ?? '')
+	if (name === 'WebSearch') return { kind: 'web', text: searching(input.query) }
+	if (name === 'WebFetch') return { kind: 'web', text: opening(input.url), input: fields(input) }
+	return { kind: 'file', text: `${name} ${short(input.file_path ?? input.pattern ?? '', 120)}`, input: fields(input) }
+}
 
 export const claude: Adapter = {
 	cli: 'claude',
@@ -51,18 +60,17 @@ export const claude: Adapter = {
 			out.cliSessionId = e.session_id ?? out.cliSessionId
 			out.final = e.result ?? out.final
 			if (e.is_error) out.error = short(e.result || e.errors?.join('; ') || e.subtype || 'Claude Code could not finish the turn.', 1000)
-		} else if (e.type === 'assistant') {
-			for (const b of e.message?.content ?? []) {
-				if (b.type === 'text' && b.text.trim()) return short(b.text)
-				if (b.type !== 'tool_use') continue
-				if (b.name.startsWith('mcp__board__')) return toolLabel(b.name.slice('mcp__board__'.length))
-				if (b.name === 'Bash') return `Running ${short(b.input?.command ?? '', 160)}`
-				if (b.name === 'WebSearch') return searching(b.input?.query)
-				if (b.name === 'WebFetch') return opening(b.input?.url)
-				return `${b.name} ${short(b.input?.file_path ?? b.input?.pattern ?? '', 120)}`
-			}
+		} else if (e.type === 'assistant' || e.type === 'user') {
+			const blocks = Array.isArray(e.message?.content) ? e.message.content : []
+			return blocks.flatMap((b: any, i: number): StepChange[] => {
+				if (b.type === 'tool_result') return [{ id: b.tool_use_id, output: contentText(b.content), state: b.is_error ? 'failed' : 'ok' }]
+				if (e.type === 'user') return []
+				if (b.type === 'text' && b.text.trim()) return [{ id: `${e.uuid}-${i}`, kind: 'message', text: b.text, state: 'ok' }]
+				if (b.type === 'thinking' && b.thinking?.trim()) return [{ id: `${e.uuid}-${i}`, kind: 'thought', text: b.thinking, state: 'ok' }]
+				return b.type === 'tool_use' ? [{ id: b.id, ...use(b.name, b.input ?? {}), state: 'running' }] : []
+			})
 		}
-		return null
+		return []
 	},
 
 	async forget(ids) {

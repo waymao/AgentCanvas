@@ -67,7 +67,7 @@ export async function check(adapter: Adapter): Promise<CheckResult[]> {
 		const options: TurnOptions = {
 			name: 'check', prompt, cliSessionId: resume, fork: false, sessionFolder: null, model: null, level, maxMinutes: 3,
 			folder: level === 'discuss' ? null : { path: dir, mounts: [{ path: dir, write: level === 'work' }], branch: null },
-			tools: ['read_board', 'view_board', 'reply'], call, onProgress: () => {}, stop: new AbortController().signal,
+			tools: ['read_board', 'view_board', 'reply'], call, onStep: () => {}, stop: new AbortController().signal,
 		}
 		let out = await runTurn(adapter, options)
 		if (out.cliSessionId) made.add(out.cliSessionId)

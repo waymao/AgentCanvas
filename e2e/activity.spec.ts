@@ -1,0 +1,61 @@
+import { expect, test } from '@playwright/test'
+import { addNote, invite, select, TestBoard } from './board.ts'
+
+const board = new TestBoard()
+test.beforeAll(() => board.start())
+test.afterAll(() => board.cleanUp())
+
+test('people watch what an agent does, from the thread and from the agents panel', async ({ browser }, info) => {
+	const ana = await board.join(browser, board.ownerLink, 'Ana')
+	const ben = await board.join(browser, await invite(ana, 'Ana'), 'Ben')
+	await board.startAgent(ana, [{ name: 'worker', level: 'work', workspace: 'lab' }, { name: 'idle' }])
+	await addNote(ana, 500, 300, 'Task')
+	await select(ana, 'Task')
+	await ana.keyboard.press('c')
+	await ana.getByLabel('Comment', { exact: true }).fill('@worker please\n!sh seq 1 60\n!read_board {}\n!sh ls nothere\n!sleep 5000\n!sh echo the end\n!reply {"markdown":"All **done**."}')
+	await ana.keyboard.press('Control+Enter')
+
+	const view = ana.getByRole('dialog', { name: 'Agent activity' })
+	const steps = view.getByRole('log', { name: 'Steps' })
+	const what = (text: string) => steps.locator('.what', { hasText: new RegExp(`^${text}$`) })
+	await ana.locator('.watch').click()
+	await expect(what('ls nothere')).toBeVisible()
+	await expect(steps.getByRole('img', { name: 'Failed' })).toBeVisible()
+	await expect(what('Got the request')).toBeVisible()
+	await what('seq 1 60').click()
+	await expect(steps.getByLabel('Output').filter({ hasText: '58' })).toBeVisible()
+	await ana.screenshot({ path: info.outputPath('live.png') })
+	// It goes on while the view is open, and follows the turn to its end.
+	await expect(what('echo the end')).toBeVisible({ timeout: 10_000 })
+	await expect(view.locator('.turn-bar strong')).toHaveText('done')
+	await view.getByLabel('Open all steps').check()
+	await expect(steps.getByText('markdown: All **done**.')).toBeVisible()
+	await ana.screenshot({ path: info.outputPath('all.png') })
+	await ana.keyboard.press('Escape')
+	await expect(view).toHaveCount(0)
+
+	// Someone else sees the names of the steps, from the agent's name in its answer.
+	await ben.getByRole('button', { name: /^Comments( · \d+)?$/ }).click()
+	await ben.locator('.thread-list button').first().click()
+	await ben.getByRole('button', { name: '@worker', exact: true }).click()
+	const his = ben.getByRole('dialog', { name: 'Agent activity' })
+	await expect(his.getByText('only shown to the owner')).toBeVisible()
+	await expect(his.getByText('seq 1 60')).toBeVisible()
+	await expect(his.locator('details')).toHaveCount(0)
+
+	// From the agents panel, on top of it.
+	await ana.getByRole('button', { name: 'Agents', exact: true }).click()
+	await ana.screenshot({ path: info.outputPath('panel.png') })
+	await ana.getByRole('button', { name: 'Activity of idle' }).click()
+	await expect(view.getByText('It has not worked on anything yet')).toBeVisible()
+	await view.getByRole('button', { name: 'Close activity' }).click()
+	await ana.getByRole('button', { name: 'Activity of worker' }).click()
+	await expect(view.getByRole('navigation', { name: 'Turns' }).getByRole('button')).toHaveCount(1)
+	await expect(what('echo the end')).toBeVisible()
+	await ana.setViewportSize({ width: 390, height: 700 })
+	await ana.screenshot({ path: info.outputPath('phone.png') })
+	expect(await view.evaluate((e) => [...e.querySelectorAll('.steps, .turn-bar, header')].every((x) => x.scrollWidth <= x.clientWidth && x.getBoundingClientRect().right <= innerWidth))).toBe(true)
+	await view.getByRole('button', { name: 'Go to thread' }).click()
+	await expect(view).toHaveCount(0)
+	expect(board.pageErrors).toEqual([])
+})

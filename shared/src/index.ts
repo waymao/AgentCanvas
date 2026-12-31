@@ -97,6 +97,35 @@ export interface RunView {
 	review: 'open' | 'kept' | 'undone'
 }
 
+/** One thing an agent did in a turn. */
+export interface Step {
+	id: string
+	/** A `thought` is the model's own reasoning, for CLIs that show it. */
+	kind: 'request' | 'message' | 'thought' | 'command' | 'tool' | 'file' | 'web'
+	/** What an agent said, or a short name for what it did. */
+	text: string
+	input: string | null
+	output: string | null
+	state: 'running' | 'ok' | 'failed'
+	startedAt: number
+	endedAt: number | null
+}
+/** A turn, in the list of what an agent did. */
+export interface ActivityRun extends Pick<RunView, 'id' | 'sessionId' | 'agentName' | 'requestedBy' | 'kind' | 'state' | 'error' | 'createdAt' | 'startedAt' | 'endedAt'> {
+	threadId: string
+	threadNumber: number
+	boardId: string
+	boardName: string
+}
+export interface RunActivity {
+	run: ActivityRun
+	/** Whether the viewer owns the agent, and so sees commands, files and output. */
+	full: boolean
+	steps: Step[]
+	/** Send it with the next request, to get only what is new. */
+	rev: number
+}
+
 export interface SuggestionView {
 	id: string
 	runId: string

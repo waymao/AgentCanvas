@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { HOME } from '../config.ts'
-import { type Adapter, bridge, isId, matches, output, searching, short, toolLabel, which } from './adapter.ts'
+import { type Adapter, boardTool, bridge, command, contentText, isId, matches, opening, output, searching, short, which } from './adapter.ts'
 import { collect, firstRecords, sessionFiles } from './sessions.ts'
 
 const STATE = join(HOME, '.codex')
@@ -18,7 +18,7 @@ export const codex: Adapter = {
 	version: async () => (await output(which('codex'), ['--version'])).trim(),
 
 	command(t) {
-		const { command, args } = bridge(t)
+		const { command: program, args } = bridge(t)
 		// The user's own settings can let a read-only turn write files, so none of them apply here.
 		const options = ['--ignore-user-config', '--ignore-rules', ...set('approval_policy', '"never"'), ...set('features.apps', 'false'), ...set('web_search', '"live"')]
 		if (t.level === 'discuss') {
@@ -34,7 +34,7 @@ export const codex: Adapter = {
 			)
 		}
 		options.push(
-			...set('mcp_servers.board.command', toml(command)), ...set('mcp_servers.board.args', toml(args)),
+			...set('mcp_servers.board.command', toml(program)), ...set('mcp_servers.board.args', toml(args)),
 			...set('mcp_servers.board.default_tools_approval_mode', '"approve"'), ...set('mcp_servers.board.tool_timeout_sec', '120'),
 			'-C', t.cwd
 		)
@@ -49,17 +49,34 @@ export const codex: Adapter = {
 		else if (e.type === 'turn.failed') {
 			out.ended = true
 			out.error = e.error?.message ?? 'Codex could not finish the turn.'
-		} else if (e.type === 'item.completed' && e.item?.type === 'agent_message') {
-			out.final = e.item.text
-			return short(e.item.text)
-		} else if (e.type === 'item.completed' && e.item?.type === 'web_search') {
-			return searching(e.item.action?.query || e.item.query)
-		} else if (e.type === 'item.started') {
-			if (e.item?.type === 'command_execution') return `Running ${short(String(e.item.command).replace(/^\S*sh -l?c /, ''), 160)}`
-			if (e.item?.type === 'mcp_tool_call' && e.item.server === 'board') return toolLabel(e.item.tool)
-			if (e.item?.type === 'file_change') return 'Changing files'
 		}
-		return null
+		const item = e.item
+		if (!item || !/^item\./.test(e.type)) return []
+		const over = e.type === 'item.completed'
+		const id = String(item.id)
+		const state = !over ? 'running' : ['failed', 'declined'].includes(item.status) || item.error ? 'failed' : 'ok'
+		switch (item.type) {
+			case 'agent_message':
+				if (!over) return []
+				out.final = item.text
+				return [{ id, kind: 'message', text: item.text, state }]
+			case 'reasoning':
+				return over && item.text ? [{ id, kind: 'thought', text: item.text, state }] : []
+			case 'web_search': {
+				const query = item.action?.query || item.query
+				return [{ id, kind: 'web', text: item.action?.url ? opening(item.action.url) : searching(query), state }]
+			}
+			case 'command_execution': {
+				// Shown as the model wrote it, without the shell around it.
+				const line = String(item.command).replace(/^\S*sh -l?c /, '').replace(/^(['"])([\s\S]*)\1$/, '$2')
+				return [{ id, ...command(line), output: `${item.aggregated_output ?? ''}${item.exit_code ? `\n(exit code ${item.exit_code})` : ''}`, state }]
+			}
+			case 'mcp_tool_call':
+				return item.server === 'board' ? [{ id, ...boardTool(item.tool, item.arguments), output: item.error?.message ?? contentText(item.result?.content), state }] : []
+			case 'file_change':
+				return [{ id, kind: 'file', text: 'Changing files', input: (item.changes ?? []).map((c: any) => `${c.kind} ${c.path}`).join('\n'), state }]
+		}
+		return []
 	},
 
 	async findSessions(query) {

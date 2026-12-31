@@ -266,6 +266,22 @@ const MIGRATIONS = [
 		PRIMARY KEY (thread_id, session_id)
 	) STRICT;
 	`,
+	`
+	-- What agents did in each turn. rev grows with each change, so that viewers fetch only what is new.
+	CREATE TABLE run_steps (
+		run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+		id TEXT NOT NULL,
+		kind TEXT NOT NULL,
+		text TEXT NOT NULL,
+		input TEXT,
+		output TEXT,
+		state TEXT NOT NULL,
+		started_at INTEGER NOT NULL,
+		ended_at INTEGER,
+		rev INTEGER NOT NULL,
+		PRIMARY KEY (run_id, id)
+	) STRICT;
+	`,
 ]
 
 export type Db = DatabaseSync

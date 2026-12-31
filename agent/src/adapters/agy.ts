@@ -3,12 +3,21 @@ import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { HOME, STATE_DIR } from '../config.ts'
 import type { Mount } from '../sandbox.ts'
-import { type Adapter, bridge, isId, matches, opening, output, searching, short, toolLabel, which } from './adapter.ts'
+import { type Adapter, boardTool, bridge, command, fields, isId, matches, output, searching, short, type StepChange, which } from './adapter.ts'
 
 const STATE = join(HOME, '.gemini')
 const CLI_STATE = join(STATE, 'antigravity-cli')
 const BRAIN = join(CLI_STATE, 'brain')
 const MAX_PROMPT = 120_000 // Linux allows 128 KB in one argument, and agy takes its prompt as one.
+
+/** What a tool of agy does, for people. */
+function use(name: string, p: any): Pick<StepChange, 'kind' | 'text' | 'input'> {
+	if (name === 'run_command') return command(p.CommandLine ?? '')
+	if (name === 'search_web') return { kind: 'web', text: searching(p.query) }
+	if (p.ToolName) return boardTool(p.ToolName, p.Arguments)
+	const path = p.Path ?? p.TargetFile ?? p.AbsolutePath ?? p.DirectoryPath
+	return { kind: path ? 'file' : 'tool', text: `${name.replaceAll('_', ' ')} ${short(path ?? '', 120)}`.trim(), input: fields(p) }
+}
 
 export const agy: Adapter = {
 	cli: 'agy',
@@ -62,16 +71,17 @@ export const agy: Adapter = {
 			out.ended = true
 			out.final = r.response ?? ''
 			if (r.status !== 'SUCCESS') out.error = short(r.error ?? r.response ?? `agy ended with status ${r.status}.`, 1000)
-		} else if (e.event === 'step_update' && e.step_update.state === 'ACTIVE' && e.step_update.step_type === 'tool') {
-			const { tool_name: name, tool_info: info } = e.step_update
-			if (name === 'run_command') return `Running ${short(info?.parameters?.CommandLine ?? '', 160)}`
-			if (name === 'search_web') return searching(info?.parameters?.query)
-			const { ToolName: tool, Arguments: args } = info?.parameters ?? {}
-			if (tool === 'run_command') return `Running ${short(args?.command ?? '', 160)}`
-			if (tool === 'open_page') return opening(args?.url)
-			return toolLabel(tool ?? name)
+		} else if (e.event === 'step_update') {
+			const { step_index, state: now, step_type: type, text_delta: moreText, tool_name: name, tool_info: info } = e.step_update
+			const id = String(step_index)
+			if (type === 'agent_response') return [{ id, kind: 'message', moreText, state: now === 'ACTIVE' ? 'running' : 'ok' }]
+			if (type !== 'tool') return []
+			const p = info?.parameters ?? {}
+			const result = info?.error?.message ?? (info?.output === undefined ? undefined : typeof info.output === 'string' ? info.output : JSON.stringify(info.output, null, 2))
+			const failed = info?.error || (now !== 'ACTIVE' && now !== 'DONE') || /^Command exited with code (?!0\.)/.test(result ?? '')
+			return [{ id, ...use(name, p), output: result, state: now === 'ACTIVE' ? 'running' : failed ? 'failed' : 'ok' }]
 		}
-		return null
+		return []
 	},
 
 	async forget(ids) {

@@ -16,7 +16,7 @@ export function Act({ children, className = 'quiet', label, title, onAct }: { ch
 }
 
 /** Redraws every second, for running clocks. */
-function useNow(active: boolean) {
+export function useNow(active: boolean) {
 	const [now, setNow] = useState(Date.now)
 	useEffect(() => {
 		if (!active) return
@@ -25,17 +25,18 @@ function useNow(active: boolean) {
 	}, [active])
 	return now
 }
-const duration = (ms: number) => {
+export const duration = (ms: number) => {
 	const s = Math.max(0, Math.round(ms / 1000))
 	return s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`
 }
 
 export function RunCard({ run }: { run: RunView }) {
-	const { me, agents } = useBoard()
+	const { me, agents, inspect } = useBoard()
 	const now = useNow(run.state === 'running')
 	const session = agents.sessions.find((s) => s.id === run.sessionId)
 	const mine = session?.ownerId === me.id
 	const stop = <Act onAct={() => api.run(run.id, 'stop')}>Stop</Act>
+	const look = () => inspect(run.sessionId, run.id)
 	const asked = run.via && ` · asked by @${run.via}`
 	switch (run.state) {
 		case 'approval':
@@ -53,9 +54,11 @@ export function RunCard({ run }: { run: RunView }) {
 		case 'running':
 			return (
 				<div className="card" aria-live="polite">
-					<p><span className="pulse" /> <strong>@{run.agentName}</strong> <span className="muted">{duration(now - (run.startedAt ?? now))}{asked}</span></p>
-					<p className="muted clip">{run.progress.at(-1) ?? 'Thinking'}</p>
-					<div className="row">{stop}</div>
+					<button type="button" className="watch" title="See what it is doing" onClick={look}>
+						<span><span className="pulse" /> <strong>@{run.agentName}</strong> <span className="muted">{duration(now - (run.startedAt ?? now))}{asked}</span></span>
+						<span className="muted clip">{run.progress.at(-1) ?? 'Thinking'}</span>
+					</button>
+					<div className="row"><button type="button" className="quiet" onClick={look}>Watch</button>{stop}</div>
 				</div>
 			)
 		case 'failed':
@@ -65,7 +68,7 @@ export function RunCard({ run }: { run: RunView }) {
 				<div className={run.state === 'cancelled' ? 'card' : 'card attention'}>
 					<p><strong>@{run.agentName}</strong> {run.state === 'cancelled' ? 'was stopped.' : run.state === 'failed' ? 'could not finish.' : 'was interrupted.'}</p>
 					{run.error && <p className="muted pre">{run.error}</p>}
-					{run.kind !== 'debate' && <div className="row"><Act onAct={() => api.run(run.id, 'retry')}>Retry</Act></div>}
+					<div className="row">{run.kind !== 'debate' && <Act onAct={() => api.run(run.id, 'retry')}>Retry</Act>}{run.startedAt && <button type="button" className="quiet" onClick={look}>See steps</button>}</div>
 				</div>
 			)
 	}

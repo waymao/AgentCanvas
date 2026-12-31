@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { STATE_DIR } from '../config.ts'
-import { type Adapter, bridge, toolLabel } from './adapter.ts'
+import { type Adapter, boardTool, bridge, command } from './adapter.ts'
 
 const MEMORY = join(STATE_DIR, 'fake-cli')
 const PROGRAM = join(import.meta.dirname, 'fake-cli.mjs')
@@ -29,7 +29,8 @@ export const fake: Adapter = {
 			out.ended = true
 		}
 		if (e.error) out.error = e.error
-		return e.tool ? toolLabel(e.tool) : (e.progress ?? null)
+		if (e.sh) return [{ id: e.id, ...command(e.sh), output: e.output, state: e.state }]
+		return e.tool ? [{ id: e.id, ...boardTool(e.tool, e.args), output: e.output, state: e.state }] : []
 	},
 	forget: async () => {},
 	findSessions: async (query) => [{ id: 'found-1', title: `A session about ${query || 'nothing'}`, folder: process.env.AI_BOARD_FAKE_FOLDER ?? null, updatedAt: Date.now(), active: false }],

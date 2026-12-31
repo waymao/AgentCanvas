@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import {
 	type AgentRun, type BeatResponse, type BranchInfo, type ClaimRequest, type CompleteRequest, type JobUpdate, type Level, lowerLevel, type Member, mentionsIn, type MergeResult,
 	TOOLS, type ToolName, type Work,
-	type ToolResult,
+	type Step, type ToolResult,
 } from '@ai-board/shared'
 import type { z } from 'zod'
 import type { Agents, SessionRow } from './agents.ts'
@@ -12,6 +12,7 @@ import { Canvas, type ItemChange } from './canvas.ts'
 import { all, type Db, exec, logEvent, one, transaction } from './db.ts'
 import { HttpError } from './errors.ts'
 import { jobPrompt, messagePrompt, type PromptComment } from './prompt.ts'
+import { RunSteps } from './steps.ts'
 import type { ThreadRow, Threads } from './threads.ts'
 
 const RUNS_PER_DAY = 50
@@ -50,6 +51,7 @@ export class Runs {
 	readonly threads: Threads
 	readonly agents: Agents
 	readonly boards: Boards
+	readonly steps: RunSteps
 	private readonly publish: (threadId: string) => void
 	private readonly leaseMs: number
 	private readonly waiting = new Map<string, Set<() => void>>()
@@ -61,6 +63,7 @@ export class Runs {
 		this.threads = deps.threads
 		this.agents = deps.agents
 		this.boards = deps.boards
+		this.steps = new RunSteps(deps.db, deps.boards)
 		this.publish = deps.publish
 		this.leaseMs = deps.leaseMs ?? 60_000
 		// Agents could not report while the board was down, so everyone gets a fresh lease.
@@ -228,6 +231,7 @@ export class Runs {
 		const session = this.agents.row(run.session_id)
 		const thread = this.threads.row(run.thread_id)
 		const extra = run.kind === 'debate' ? this.debates.prepare(run) : { prompt: this.prompt(run, session, thread), cliSessionId: session.cli_session_id, fork: !!session.fork }
+		this.steps.begin(run.id, extra.prompt)
 		this.changed(run.thread_id, run.session_id, 'run.started')
 		this.agentsChanged()
 		return {
@@ -341,10 +345,11 @@ export class Runs {
 		return run
 	}
 
-	beat(serverId: string, runId: string, progress: string[], cliSessionId?: string | null): BeatResponse {
+	beat(serverId: string, runId: string, progress: string[], cliSessionId?: string | null, steps: Step[] = []): BeatResponse {
 		this.agents.seen(serverId)
 		this.stillRunning(serverId, [runId])
 		const run = one<RunRow>(this.db, 'SELECT runs.* FROM runs JOIN sessions ON sessions.id = session_id WHERE runs.id = ? AND server_id = ?', runId, serverId)
+		if (run?.state === 'running' && steps.length) transaction(this.db, () => this.steps.save(runId, steps))
 		if (!run || run.state !== 'running' || run.stop_requested) return { stop: true }
 		exec(this.db, 'UPDATE runs SET lease_until = ? WHERE id = ?', Date.now() + this.leaseMs, runId)
 		// Known early, so the session is not lost if the turn is interrupted.
@@ -388,6 +393,7 @@ export class Runs {
 		exec(this.db, 'UPDATE runs SET state = ?, error = ?, ended_at = ?, lease_until = NULL WHERE id = ?', state, error, Date.now(), run.id)
 		this.threads.progress.delete(run.id)
 		logEvent(this.db, run.session_id, `run.${state}`, run.id)
+		this.steps.forgetOld()
 	}
 
 	private finished(run: RunRow, final = '', cliSessionId: string | null = null) {

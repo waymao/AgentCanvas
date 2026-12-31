@@ -26,6 +26,7 @@ import {
 import { ApiError, api } from './api.ts'
 import { AccountMenu } from './AccountMenu.tsx'
 import { AgentsDialog } from './AgentsDialog.tsx'
+import { AgentView } from './AgentView.tsx'
 import { BoardsMenu } from './BoardsMenu.tsx'
 import { CanvasThreads } from './CanvasThreads.tsx'
 import { itemsOf, showItems } from './items.ts'
@@ -55,6 +56,8 @@ interface BoardContext {
 	setPanel(panel: Panel): void
 	agents: AgentStore
 	openAgents(): void
+	/** Shows what an agent is doing: in one turn, or in its newest. */
+	inspect(sessionId: string, runId?: string): void
 	/** The Markdown page in the window over the board. */
 	openPage(path: string | null): void
 	/** Changes whenever somebody saves the open page. */
@@ -132,6 +135,7 @@ export function BoardPage({ me, board, refreshBoards, onSignedOut }: Props) {
 	const threads = useThreads(board.id)
 	const agents = useAgents(board.id)
 	const [agentsOpen, setAgentsOpen] = useState(false)
+	const [inspected, setInspected] = useState<{ sessionId: string; runId: string | null } | null>(null)
 	const [page, setPage] = useState<string | null>(null)
 	const [pageVersion, setPageVersion] = useState(0)
 	const [panel, setPanel] = useState<Panel>({ at: 'closed' })
@@ -202,6 +206,7 @@ export function BoardPage({ me, board, refreshBoards, onSignedOut }: Props) {
 		() => ({
 			me, board, refreshBoards, threads, panel, setPanel, onSignedOut, agents, pageVersion,
 			openAgents: () => setAgentsOpen(true),
+			inspect: (sessionId: string, runId?: string) => setInspected({ sessionId, runId: runId ?? null }),
 			openPage: (path: string | null) => {
 				setPage(path)
 				// Otherwise keys such as Delete still go to the items behind the page.
@@ -245,6 +250,7 @@ export function BoardPage({ me, board, refreshBoards, onSignedOut }: Props) {
 				{panel.at !== 'closed' && editor && <ThreadPanel editor={editor} problem={problem} onRetry={load} />}
 				{newBuild && <p className="new-build" role="status">The board was updated. <button className="primary" onClick={() => location.reload()}>Reload</button></p>}
 				{agentsOpen && <AgentsDialog onClose={() => setAgentsOpen(false)} />}
+				{inspected && <AgentView {...inspected} onClose={() => setInspected(null)} />}
 			</div>
 		</Context.Provider>
 	)

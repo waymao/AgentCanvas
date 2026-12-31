@@ -234,8 +234,9 @@ dialog pre { width: 100%; }
 .light { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #c3c6cc; }
 .light.on { background: #2f9e5b; }
 .sessions { width: 100%; }
-.sessions li { display: flex; align-items: center; gap: 6px; padding: 4px 0; }
-.sessions li > :last-child { margin-left: auto; }
+.sessions li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 0; }
+.sessions li > .row { margin-left: auto; }
+.sessions .doing { flex-basis: 100%; padding-left: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .found { max-height: 220px; overflow-y: auto; border: 1px solid var(--line); border-radius: 7px; }
 .found li { padding: 7px 10px; }
 .found li + li { border-top: 1px solid var(--line); }
@@ -349,4 +350,45 @@ dialog pre { width: 100%; }
 	.controls { flex-wrap: wrap; }
 	.controls input[type="range"] { order: -1; flex: 1 0 calc(100% - 16px); }
 	.controls .time { margin-right: auto; }
+}
+
+/* What an agent is doing */
+.byline .name { padding: 0; border: 0; background: none; font-weight: 700; }
+.byline .name:hover { text-decoration: underline; }
+.watch { display: flex; flex-direction: column; gap: 6px; margin: -6px -8px; padding: 6px 8px; border: 0; border-radius: 7px; background: none; text-align: left; }
+.watch:hover { background: var(--wash); }
+.clip-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+dialog.agent-view { width: min(1040px, calc(100vw - 32px)); height: min(780px, calc(var(--visible-height, 100dvh) - 48px)); max-width: none; padding: 0; overflow: hidden; }
+.agent-view .frame { flex: 1; min-height: 0; display: grid; grid-template: auto minmax(0, 1fr) / 210px minmax(0, 1fr); }
+.agent-view header { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--line); }
+.agent-view header .quiet { margin-left: auto; }
+.agent-view nav { overflow-y: auto; padding: 8px; border-right: 1px solid var(--line); }
+.agent-view nav button { display: flex; flex-direction: column; width: 100%; padding: 7px 10px; border: 0; border-radius: 7px; background: none; text-align: left; }
+.agent-view nav button:hover { background: var(--wash); }
+.agent-view nav button[aria-current="true"] { background: #e8effc; }
+.turn { display: flex; flex-direction: column; min-height: 0; }
+.turn-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 8px 10px 8px 16px; border-bottom: 1px solid var(--line); }
+.steps { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; }
+.steps > * { flex: none; }
+.step { border: 1px solid var(--line); border-radius: 8px; }
+div.step, .step > summary { display: flex; align-items: baseline; gap: 9px; padding: 7px 11px; }
+.step > summary { cursor: pointer; list-style: none; }
+.step > summary::-webkit-details-marker { display: none; }
+.step > summary::after { content: '›'; color: var(--soft); }
+.step[open] > summary::after { transform: rotate(90deg); }
+.step .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.step .code { font: 12.5px/1.5 ui-monospace, monospace; }
+.step pre { margin: 0; padding: 9px 11px; max-height: 340px; overflow: auto; border-top: 1px solid var(--line); border-radius: 0; background: var(--wash); font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.step pre.output { background: #fff; }
+.step .mark { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #b9bcc3; }
+.step .mark.ok { background: #2e9e5b; }
+.step .mark.failed { background: var(--danger); }
+.step .mark.pulse { background: #6d4fc2; }
+.step-message { padding: 6px 2px; }
+.step-thought { padding: 2px 2px 2px 12px; border-left: 2px solid var(--line); color: var(--soft); font-size: 13px; white-space: pre-wrap; }
+@media (max-width: 700px) {
+	dialog.agent-view { width: 100vw; max-width: 100vw; height: var(--visible-height, 100dvh); max-height: none; margin: 0; border: 0; border-radius: 0; }
+	.agent-view .frame { grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); }
+	.agent-view nav { display: flex; gap: 4px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+	.agent-view nav button { flex: none; width: auto; max-width: 180px; }
 }

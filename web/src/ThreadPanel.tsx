@@ -224,11 +224,12 @@ function Deleted({ editor, shapeIds }: { editor: Editor; shapeIds: string[] }) {
 	return gone ? <> · item deleted</> : null
 }
 
-function Byline({ comment: { author, createdAt, kind } }: { comment: Comment }) {
+function Byline({ comment: { author, createdAt, kind, runId } }: { comment: Comment }) {
+	const { inspect } = useBoard()
 	return (
 		<span className="byline">
 			<span className={author.kind === 'agent' ? 'dot square' : 'dot'} style={{ background: author.color }} />
-			<strong>{author.kind === 'agent' && '@'}{author.name}</strong>
+			{author.kind === 'agent' && runId ? <button type="button" className="name" title="See what it did" onClick={() => inspect(author.id, runId)}>@{author.name}</button> : <strong>{author.name}</strong>}
 			{author.kind === 'agent' && <span className="tag">AI</span>}
 			{kind === 'question' && <span className="tag ask">needs an answer</span>}
 			<time className="muted" dateTime={new Date(createdAt).toISOString()} title={new Date(createdAt).toLocaleString()}>{when(createdAt)}</time>

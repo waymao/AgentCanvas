@@ -12,7 +12,8 @@ type View = { at: 'home' } | { at: 'connect' } | { at: 'add'; server: AgentServe
 
 /** Agent servers and the sessions people talk to. */
 export function AgentsDialog({ onClose }: { onClose(): void }) {
-	const { agents, me } = useBoard()
+	const { agents, me, threads, inspect } = useBoard()
+	const doing = (sessionId: string) => [...threads.byId.values()].flatMap((t) => t.runs).find((r) => r.sessionId === sessionId && r.state === 'running')?.progress.at(-1)
 	const dialog = useRef<HTMLDialogElement>(null)
 	const [view, setView] = useState<View>({ at: 'home' })
 	useEffect(() => { dialog.current?.showModal() }, [])
@@ -39,7 +40,12 @@ export function AgentsDialog({ onClose }: { onClose(): void }) {
 								{agents.sessions.filter((s) => s.serverId === server.id).map((s) => (
 									<li key={s.id}>
 										<span className="dot square" style={{ background: s.color }} /> <strong>@{s.name}</strong> <SessionHint session={s} />
-										{s.ownerId === me.id ? <button className="quiet" onClick={() => setView({ at: 'edit', id: s.id })}>Settings</button> : <span className="muted">{s.ownerName}’s</span>}
+										<span className="row">
+											{s.ownerId !== me.id && <span className="muted">{s.ownerName}’s</span>}
+											<button className="quiet" aria-label={`Activity of ${s.name}`} onClick={() => inspect(s.id)}>{s.state === 'running' && <span className="pulse" />} Activity</button>
+											{s.ownerId === me.id && <button className="quiet" onClick={() => setView({ at: 'edit', id: s.id })}>Settings</button>}
+										</span>
+										{s.state === 'running' && doing(s.id) && <span className="muted doing">{doing(s.id)}</span>}
 									</li>
 								))}
 							</ul>

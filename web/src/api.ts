@@ -1,5 +1,5 @@
 import type {
-	AddSessionRequest, AgentServerView, BoardView, BranchInfo, Cli, CreateThreadRequest, DebateAction, FoundSession, Member, MergeResult, PageInfo, PageRevision, PageView, RunAction, SavePageRequest,
+	ActivityRun, AddSessionRequest, AgentServerView, BoardView, BranchInfo, Cli, CreateThreadRequest, DebateAction, FoundSession, Member, MergeResult, PageInfo, PageRevision, PageView, RunAction, RunActivity, SavePageRequest,
 	SessionView, StartDebateRequest, SuggestionAction, Thread, UpdateBoardRequest, UpdateSessionRequest, UpdateThreadRequest,
 } from '@ai-board/shared'
 import type { z } from 'zod'
@@ -82,6 +82,8 @@ export const api = {
 	addSession: (session: z.input<typeof AddSessionRequest>) => request<{ id: string }>('POST', '/sessions', session),
 	updateSession: (id: string, change: z.input<typeof UpdateSessionRequest>) => request('PATCH', `/sessions/${id}`, change),
 	removeSession: (id: string) => request('DELETE', `/sessions/${id}`),
+	sessionRuns: (id: string) => request<{ runs: ActivityRun[] }>('GET', `/sessions/${id}/runs`).then((r) => r.runs),
+	runSteps: (id: string, after: number) => request<RunActivity>('GET', `/runs/${id}/steps?after=${after}`),
 	stopAll: () => request('POST', '/agents/stop-all'),
 
 	pages: (boardId: string) => request<{ pages: PageInfo[] }>('GET', `/boards/${boardId}/pages`).then((r) => r.pages),

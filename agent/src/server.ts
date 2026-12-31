@@ -7,7 +7,7 @@ import {
 	AGENT_FILE_MAX_BYTES, AGENT_PROTOCOL, type AgentRun, type AnswerRequest, type BeatResponse, type ClaimRequest, type CompleteRequest, TOOLS, type ToolResult, type Work,
 } from '@ai-board/shared'
 import type { z } from 'zod'
-import type { Adapter } from './adapters/adapter.ts'
+import { type Adapter, short } from './adapters/adapter.ts'
 import { BoardClient, BoardError } from './board.ts'
 import { type AgentConfig, workspaceInfo, workspaceOf } from './config.ts'
 import { changes, readOnly, type WorkFolder, writable } from './folders.ts'
@@ -15,6 +15,7 @@ import { Jobs } from './jobs.ts'
 import { branches, merge } from './merge.ts'
 import type { Mount } from './sandbox.ts'
 import { openFile, receivedMount, share, sharedWith } from './sharing.ts'
+import { Steps } from './steps.ts'
 import { runTurn, type TurnOptions } from './turn.ts'
 
 const BEAT_MS = Number(process.env.AI_BOARD_BEAT_MS || 2000)
@@ -104,17 +105,24 @@ export class AgentServer {
 		this.running.set(run.id, stop)
 		console.log(`#${run.threadNumber} @${run.session.name}: started`)
 		let progress: string[] = []
+		const steps = new Steps()
 		let sessionId: string | null = null
-		const beat = setInterval(async () => {
+		const report = async () => {
 			const lines = progress
+			const news = steps.take()
 			progress = []
 			try {
-				const answer = await this.board.post<BeatResponse>(`/runs/${run.id}/beat`, { progress: lines, cliSessionId: sessionId })
+				const answer = await this.board.post<BeatResponse>(`/runs/${run.id}/beat`, { progress: lines, steps: news, cliSessionId: sessionId })
 				if (answer.stop) stop.abort()
-			} catch {
-				progress = [...lines, ...progress].slice(-20) // Try again with the next one.
+			} catch (e) {
+				// Try again with the next one, unless the board will never take it. The heartbeat itself matters more.
+				if (e instanceof BoardError && e.status >= 400 && e.status < 500) return
+				progress = [...lines, ...progress].slice(-20)
+				steps.putBack(news)
 			}
-		}, BEAT_MS)
+			return news.length
+		}
+		const beat = setInterval(report, BEAT_MS)
 
 		let result: z.input<typeof CompleteRequest>
 		let received: string | null = null
@@ -132,12 +140,16 @@ export class AgentServer {
 					if (ANSWERS.includes(name) && !answer.error) answered = true
 					return answer
 				},
-				onProgress: (line) => progress.push(line.slice(0, 500)),
+				onStep: (change) => {
+					const line = steps.apply(change)
+					if (line) progress = [...progress, short(line)].slice(-20)
+				},
 			}
 			let out = await runTurn(this.adapter, options)
 			if (!out.error && !answered && !out.final.trim() && out.cliSessionId && !stop.signal.aborted) {
 				// Models sometimes stop without a word. One reminder is usually enough.
 				const tool = run.tools.includes('submit_position') ? 'submit_position' : 'reply'
+				steps.nextPart()
 				out = await runTurn(this.adapter, { ...options, prompt: `You stopped without answering. Finish what is left, then call the board tool ${tool} once.`, cliSessionId: out.cliSessionId, fork: false })
 			}
 			sessionId = out.cliSessionId
@@ -151,6 +163,8 @@ export class AgentServer {
 			result = { outcome: 'failed', error: (e as Error).message.slice(0, 4000) }
 		}
 		clearInterval(beat)
+		// What is left goes first, because the board takes nothing more once the turn is over.
+		for (let tries = 0; tries < 20 && (await report()); tries++);
 		if (received) await rm(received, { recursive: true, force: true })
 		// The board ignores a second report of the same turn, so this is safe to repeat.
 		await this.board.postSafely(`/runs/${run.id}/complete`, result).catch((e) => console.error(e.message))

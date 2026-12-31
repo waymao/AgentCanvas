@@ -692,3 +692,34 @@ test('saving while typing makes one version, and pictures go beside the pages', 
 	expect((await part('bytes=-2')).body).toBe('cd')
 	expect((await part('bytes=99999999-')).statusCode).toBe(416)
 })
+
+test('the owner of an agent sees each step it takes, and others on the board only the names', async () => {
+	const { agent, ids } = await Agent.connect(ann, 'helper')
+	await ann.ok('PATCH', `/api/sessions/${ids[0]}`, { shared: true })
+	const bob = await Person.join('Bob')
+	const thread = await ann.ask([note('A')], '@helper look')
+	const run = (await agent.claim())!
+	const step = (id: string, state: string, more: object = {}) => ({ id, kind: 'command', text: 'Running cat plan', input: 'cat plan', output: null, state, startedAt: 1, endedAt: null, ...more })
+	const beat = (...steps: object[]) => agent.post(`/runs/${run.id}/beat`, { steps })
+	const see = (who: Person, after = 0) => who.ok('GET', `/api/runs/${run.id}/steps?after=${after}`)
+	await beat(step('1', 'running'), step('2', 'ok', { kind: 'thought', text: 'Hm' }))
+	const first = await see(ann)
+	expect(first.steps.map((s: { text: string }) => s.text)).toEqual(['Got the request', 'Running cat plan', 'Hm'])
+	expect(first.steps[0].input).toContain('@helper look')
+	await beat(step('1', 'ok', { output: 'PLAN' }))
+	await beat(step('1', 'running')) // Overtaken by the one before.
+	const news = await see(ann, first.rev)
+	expect(news.steps).toMatchObject([{ id: '1', state: 'ok', output: 'PLAN' }])
+	const others = await see(bob)
+	expect(others).toMatchObject({ full: false, steps: [{ input: null }, { text: 'Running cat plan', input: null, output: null }] })
+	expect(JSON.stringify(others)).not.toMatch(/PLAN|Hm/)
+	expect((await bob.ok('GET', `/api/sessions/${ids[0]}/runs`)).runs).toMatchObject([{ id: run.id, threadNumber: thread.number, state: 'running' }])
+	// Not on a board they cannot open.
+	await ann.ok('PATCH', '/api/boards/main', { private: true })
+	expect((await bob.call('GET', `/api/runs/${run.id}/steps`)).status).toBe(404)
+	expect((await bob.ok('GET', `/api/sessions/${ids[0]}/runs`)).runs).toEqual([])
+	// Too late for a turn that is over.
+	await agent.done(run.id)
+	await beat(step('9', 'ok'))
+	expect((await see(ann)).steps).toHaveLength(3)
+})

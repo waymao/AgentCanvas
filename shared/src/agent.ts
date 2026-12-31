@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { Cli, FoundSession, Level } from './index.ts'
+import type { Cli, FoundSession, Level, Step } from './index.ts'
 
 // What the board and an agent server say to each other. The agent server always calls the board.
 
@@ -39,7 +39,7 @@ export interface AgentJob {
 }
 
 /** Raise this when agent servers have to be restarted to work well with the board. */
-export const AGENT_PROTOCOL = 2
+export const AGENT_PROTOCOL = 3
 
 /** What the board wants to know from an agent server, on behalf of its owner. */
 export type Question =
@@ -65,7 +65,20 @@ export const ClaimRequest = z.object({
 	waitMs: z.number().int().min(0).max(30_000).default(25_000),
 })
 
+const StepUpdate = z.object({
+	id: z.string().max(200),
+	kind: z.enum(['request', 'message', 'thought', 'command', 'tool', 'file', 'web']),
+	text: z.string().max(10_000),
+	input: z.string().max(20_000).nullable(),
+	output: z.string().max(20_000).nullable(),
+	state: z.enum(['running', 'ok', 'failed']),
+	startedAt: z.number().int(),
+	endedAt: z.number().int().nullable(),
+}) satisfies z.ZodType<Step>
+
 export const BeatRequest = z.object({
+	/** New steps, and steps that changed. */
+	steps: z.array(StepUpdate).max(100).default([]),
 	progress: z.array(z.string().max(500)).max(50).default([]),
 	cliSessionId: z.string().max(200).nullish(),
 })

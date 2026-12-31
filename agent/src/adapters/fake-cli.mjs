@@ -61,6 +61,7 @@ if (prompt.includes('A debate in thread')) steps.push([null, 'write_page', JSON.
 if (prompt.startsWith('You stopped without answering')) steps.push([null, 'reply', '{"markdown":"Sorry, here it is."}'])
 
 let last = ''
+let count = 0
 let final = 'All done.'
 for (const [, name, rest] of steps) {
 	if (name === 'sleep') await new Promise((r) => setTimeout(r, Number(rest)))
@@ -73,17 +74,23 @@ for (const [, name, rest] of steps) {
 	else if (name === 'silent') final = ''
 	else if (name === 'recall') final = `Earlier turns: ${(memory.match(/You are @/g) ?? []).length}`
 	else if (name === 'sh') {
+		const id = `s${++count}`
+		out({ id, sh: rest, state: 'running' })
 		try {
 			final = `ok ${execSync(rest, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()}`
 		} catch (e) {
 			final = `failed ${String(e.stderr).trim().split('\n')[0]}`
 		}
+		out({ id, sh: rest, output: final, state: final.startsWith('ok') ? 'ok' : 'failed' })
 	} else {
-		out({ tool: name })
 		const id = /"id":"([^"]+)"/.exec(last)?.[1] ?? ''
 		const v = /"v":(\d+)/.exec(last)?.[1] ?? '0'
-		const result = await rpc('tools/call', { name, arguments: JSON.parse(rest.replaceAll('$id', id).replaceAll('"$v"', v) || '{}') })
+		const args = JSON.parse(rest.replaceAll('$id', id).replaceAll('"$v"', v) || '{}')
+		const step = { id: `s${++count}`, tool: name, args }
+		out({ ...step, state: 'running' })
+		const result = await rpc('tools/call', { name, arguments: args })
 		last = result.content.map((c) => c.text ?? '').join('\n')
+		out({ ...step, output: last, state: result.isError ? 'failed' : 'ok' })
 		if (result.isError) final = `error: ${last}`
 	}
 }
