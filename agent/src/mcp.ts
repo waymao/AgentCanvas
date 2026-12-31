@@ -29,7 +29,7 @@ export function serveTools(socketPath: string, tools: string[], call: CallTool, 
 			case 'tools/call': {
 				const own = local.find((t) => t.name === m.params?.name)
 				const r = own ? await own.call(m.params?.arguments) : await call(m.params?.name ?? '', m.params?.arguments ?? {})
-				const picture = r.image ? [{ type: 'image', mimeType: 'image/png', data: r.image }] : []
+				const picture = r.image ? [{ type: 'image', mimeType: r.imageType ?? 'image/png', data: r.image }] : []
 				return { content: [...picture, { type: 'text', text: r.text }], isError: r.error ?? false }
 			}
 			case 'ping':

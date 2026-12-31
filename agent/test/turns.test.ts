@@ -65,5 +65,5 @@ test('an existing session reads or works in the folder it was started in', async
 	expect(thread(work).diff!.patch).toContain('+two')
 	expect(existsSync(join(dir, 'repo/new.txt'))).toBe(false)
 	const prompts = readdirSync(join(dir, 'state/fake-cli')).map((f) => readFileSync(join(dir, 'state/fake-cli', f), 'utf8')).join()
-	expect(prompts).toContain(`${join(dir, 'repo')} is not available. Your own copy of it is ${join(dir, 'state/clones/repo')}`)
+	expect(prompts).toContain(`you cannot work in ${join(dir, 'repo')}. Your own copy of it is ${join(dir, 'state/clones/repo')}`)
 }, 30_000)

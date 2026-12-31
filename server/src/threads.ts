@@ -100,6 +100,24 @@ export class Threads {
 		this.touch(id, memberId, 'thread.handoffs')
 	}
 
+	/** Folders shared in a thread. One counts only while the agent itself still has access to that folder. */
+	shares(threadId: string): Thread['shares'] {
+		return all(this.db, `SELECT session_id AS sessionId, members.name AS agentName, owner_id AS ownerId, folder_shares.workspace FROM folder_shares
+			JOIN sessions ON sessions.id = session_id JOIN members ON members.id = session_id
+			WHERE thread_id = ? AND removed = 0 AND level <> 'discuss' AND sessions.workspace = folder_shares.workspace ORDER BY folder_shares.rowid`, threadId)
+	}
+	share(threadId: string, sessionId: string, workspace: string) {
+		exec(this.db, 'INSERT INTO folder_shares (thread_id, session_id, workspace) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET workspace = excluded.workspace', threadId, sessionId, workspace)
+		this.touch(threadId, sessionId, 'folder.shared')
+	}
+	stopSharing(member: Member, threadId: string, sessionId: string) {
+		const share = this.shares(threadId).find((s) => s.sessionId === sessionId)
+		if (!share) return
+		if (share.ownerId !== member.id && member.role !== 'owner') throw new HttpError(403, 'Only the owner of the agent can do this.')
+		exec(this.db, 'DELETE FROM folder_shares WHERE thread_id = ? AND session_id = ?', threadId, sessionId)
+		this.touch(threadId, member.id, 'folder.unshared')
+	}
+
 	/** Marks the thread as changed, so every client takes the new copy. */
 	touch(id: string, memberId: string | null, event: string) {
 		exec(this.db, 'UPDATE threads SET rev = ? WHERE id = ?', logEvent(this.db, memberId, event, id), id)
@@ -129,7 +147,7 @@ export class Threads {
 		return {
 			id: r.id, number: r.number, boardId: r.board_id, pageId: r.page_id, shapeIds: JSON.parse(r.shape_ids) as string[],
 			pagePath: r.page_path, quote: r.quote, resolved: r.resolved === 1, status: statusOf(comments, runs, jobs, debate),
-			sessionId: r.session_id, handoffs: r.handoffs, createdAt: r.created_at, rev: r.rev,
+			sessionId: r.session_id, handoffs: r.handoffs, shares: this.shares(r.id), createdAt: r.created_at, rev: r.rev,
 			comments, runs, jobs, debate, suggestions: this.suggestions(r.id), diff: r.diff ? JSON.parse(r.diff) : null,
 		}
 	}

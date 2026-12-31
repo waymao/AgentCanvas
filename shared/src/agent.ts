@@ -21,6 +21,8 @@ export interface AgentRun {
 	threadId: string
 	threadNumber: number
 	prompt: string
+	/** Folders that other agents let this one read in this thread. */
+	shared: { sessionId: string; agent: string; workspace: string }[]
 	tools: string[]
 	maxMinutes: number
 }
@@ -96,8 +98,9 @@ export const FoundSessionsRequest = z.object({
 export const ToolCallRequest = z.object({ callId: z.string().min(1).max(100), args: z.unknown() })
 export interface ToolResult {
 	text: string
-	/** Base64 PNG. */
+	/** Base64, a PNG unless imageType says otherwise. */
 	image?: string
+	imageType?: string
 	error?: boolean
 	/** Set by start_job: what the agent server must now start. */
 	job?: AgentJob

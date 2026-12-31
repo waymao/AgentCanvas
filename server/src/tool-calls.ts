@@ -6,6 +6,7 @@ import { Canvas, type ItemChange, type Picture, ToolError } from './canvas.ts'
 import { all, exec, one } from './db.ts'
 import { HttpError } from './errors.ts'
 import { textOf } from './geometry.ts'
+import { filesIn } from './prompt.ts'
 import type { Renderer } from './render.ts'
 import type { RunRow, Runs } from './runs.ts'
 
@@ -102,7 +103,7 @@ export class ToolCalls {
 	}
 
 	private read_thread = (run: RunRow): ToolResult => ({
-		text: this.runs.comments(run.thread_id, 0, Number.MAX_SAFE_INTEGER).map((c) => `### ${c.author}${c.isAgent ? ' (AI agent)' : ''}\n${c.body}`).join('\n\n'),
+		text: this.runs.comments(run.thread_id, 0, Number.MAX_SAFE_INTEGER).map((c) => `### ${c.author}${c.isAgent ? ' (AI agent)' : ''}\n${c.body}${filesIn(c)}`).join('\n\n'),
 	})
 
 	private read_page = async (run: RunRow, a: ToolArgs<'read_page'>): Promise<ToolResult> => {
@@ -307,6 +308,10 @@ export class ToolCalls {
 
 	/** Files are uploaded by the agent server, which then answers this call itself. */
 	private attach_file = (): ToolResult => ({ text: 'The agent server could not read that file.', error: true })
+
+	/** Likewise: only the agent server can put a file or a folder where the agent can use it. */
+	private open_file = (): ToolResult => ({ text: 'The agent server could not open that file. It may need a restart.', error: true })
+	private share_folder = (): ToolResult => ({ text: 'The agent server could not share your folder. It may need a restart.', error: true })
 
 	private start_job = (run: RunRow, a: ToolArgs<'start_job'>): ToolResult => {
 		const session = this.runs.agents.row(run.session_id)

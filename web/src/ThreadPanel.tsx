@@ -117,7 +117,7 @@ function PageList() {
 }
 
 function OpenThread({ editor, thread: t }: { editor: Editor; thread: Thread }) {
-	const { threads, agents } = useBoard()
+	const { me, board, threads, agents } = useBoard()
 	const { error, run } = useAction()
 	const end = useRef<HTMLDivElement>(null)
 	const active = t.runs.filter((r) => ['approval', 'queued', 'running'].includes(r.state))
@@ -149,6 +149,12 @@ function OpenThread({ editor, thread: t }: { editor: Editor; thread: Thread }) {
 				</span>
 			</div>
 			{error && <p className="error pad-x" role="alert">{error}</p>}
+			{t.shares.map((s) => (
+				<p key={s.sessionId} className="muted share-note">
+					<span>@{s.agentName} lets {s.ownerId === me.id ? 'your' : 'its owner’s'} other agents read its folder <strong>{s.workspace}</strong> in this thread.</span>
+					{(s.ownerId === me.id || me.role === 'owner') && <Act onAct={() => api.stopSharing(board.id, t.id, s.sessionId)}>Stop sharing</Act>}
+				</p>
+			))}
 			<div className="comments">
 				{t.debate && <DebateCard debate={t.debate} />}
 				{entries.map((e) => <div key={e.key}>{e.node}</div>)}

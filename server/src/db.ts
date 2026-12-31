@@ -257,6 +257,15 @@ const MIGRATIONS = [
 	-- The people besides the owner who can open a private board.
 	CREATE TABLE board_people (board_id TEXT NOT NULL REFERENCES boards(id), member_id TEXT NOT NULL REFERENCES members(id), PRIMARY KEY (board_id, member_id)) STRICT;
 	`,
+	`
+	-- Folders that agents let the other agents of their owner read, within one thread.
+	CREATE TABLE folder_shares (
+		thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+		session_id TEXT NOT NULL REFERENCES sessions(id),
+		workspace TEXT NOT NULL,
+		PRIMARY KEY (thread_id, session_id)
+	) STRICT;
+	`,
 ]
 
 export type Db = DatabaseSync

@@ -147,8 +147,24 @@ export const TOOLS = {
 	},
 	attach_file: {
 		description:
-			'Attach a file from your folder, such as a plot or a log, to your next comment. Returns a file id that add_items can show as an image.',
+			'Attach a file from your folder, such as a plot, a log or a document, to your next comment. This is also how you send a file to another agent. Returns a file id that add_items can show as an image.',
 		args: z.object({ path: z.string().min(1).max(1000) }),
+		level: 'read',
+		writes: true,
+	},
+	open_file: {
+		description: 'Open a file that a person or another agent attached in this thread. Its id is shown next to its name in the comments.',
+		args: z.object({
+			id: z.string().min(1).max(100),
+			from: z.number().int().min(0).optional().describe('For long text: the character to start at'),
+		}),
+		level: 'discuss',
+		writes: false,
+	},
+	share_folder: {
+		description:
+			"Let your owner's other agents read your folder in this thread, starting with their next turn. They cannot change it. Use it when another agent needs to look around in your files or run its own commands on them. For one or a few files, use attach_file.",
+		args: z.object({}),
 		level: 'read',
 		writes: true,
 	},

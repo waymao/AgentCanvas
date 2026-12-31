@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, realpathSync, statSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
-import { basename, resolve, sep } from 'node:path'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { basename, join, resolve, sep } from 'node:path'
 import {
 	type AgentRun, ASSET_MAX_BYTES, type BeatResponse, type ClaimRequest, type CompleteRequest, TOOLS, type ToolResult, type Work,
 } from '@ai-board/shared'
@@ -11,11 +12,15 @@ import { BoardClient, BoardError } from './board.ts'
 import { type AgentConfig, workspaceInfo, workspaceOf } from './config.ts'
 import { changes, readOnly, type WorkFolder, writable } from './folders.ts'
 import { Jobs } from './jobs.ts'
+import type { Mount } from './sandbox.ts'
+import { openFile, receivedMount, share, sharedWith } from './sharing.ts'
 import { runTurn, type TurnOptions } from './turn.ts'
 
 const BEAT_MS = Number(process.env.AI_BOARD_BEAT_MS || 2000)
 /** Tools that give the person an answer. */
 const ANSWERS = ['reply', 'ask', 'submit_position']
+/** What a turn can use: its folder, the folders shared with it, and a place for the files it opens. */
+interface Reach { folder: WorkFolder | null; shared: Mount[]; received: string | null }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** Takes work from the board and runs it with one CLI. */
@@ -93,14 +98,18 @@ export class AgentServer {
 		}, BEAT_MS)
 
 		let result: z.input<typeof CompleteRequest>
+		let received: string | null = null
 		try {
 			const folder = await this.folder(run)
+			const shared = sharedWith(run, folder)
+			if (folder) received = await mkdtemp(join(tmpdir(), 'aib-files-'))
+			const reach: Reach = { folder, shared: shared.mounts, received }
 			let answered = false
 			const options: TurnOptions = {
-				name: run.session.name, prompt: this.whereabouts(run, folder) + run.prompt, cliSessionId: run.session.cliSessionId, fork: run.session.fork, sessionFolder: run.session.folder, model: run.session.model,
-				level: run.level, folder, tools: run.tools, maxMinutes: run.maxMinutes, stop: stop.signal,
+				name: run.session.name, prompt: this.whereabouts(run, folder) + shared.note + run.prompt, cliSessionId: run.session.cliSessionId, fork: run.session.fork, sessionFolder: run.session.folder, model: run.session.model,
+				level: run.level, folder: folder && { ...folder, mounts: [...folder.mounts, ...shared.mounts, receivedMount(received!)] }, tools: run.tools, maxMinutes: run.maxMinutes, stop: stop.signal,
 				call: async (name, args) => {
-					const answer = await this.call(run, folder, name, args)
+					const answer = await this.call(run, reach, name, args)
 					if (ANSWERS.includes(name) && !answer.error) answered = true
 					return answer
 				},
@@ -123,6 +132,7 @@ export class AgentServer {
 			result = { outcome: 'failed', error: (e as Error).message.slice(0, 4000) }
 		}
 		clearInterval(beat)
+		if (received) await rm(received, { recursive: true, force: true })
 		// The board ignores a second report of the same turn, so this is safe to repeat.
 		await this.board.postSafely(`/runs/${run.id}/complete`, result).catch((e) => console.error(e.message))
 		this.running.delete(run.id)
@@ -133,7 +143,7 @@ export class AgentServer {
 	private whereabouts(run: AgentRun, folder: WorkFolder | null) {
 		const real = this.config.workspaces.get(run.workspace ?? '')?.path
 		if (!folder?.branch || !real) return ''
-		return `## Where your folder is\nIn this thread, ${real} is not available. Your own copy of it is ${folder.path}, on the branch ${folder.branch.name}. Use that path instead wherever you remember the old one. The copy holds what was committed: files that are not in Git and changes that were not committed are missing from it.\n\n`
+		return `## Where your folder is\nIn this thread, you cannot work in ${real}. Your own copy of it is ${folder.path}, on the branch ${folder.branch.name}. Use that path instead wherever you remember the old one. The copy holds what was committed: files that are not in Git and changes that were not committed are missing from it.\n\n`
 	}
 
 	private async folder(run: AgentRun): Promise<WorkFolder | null> {
@@ -144,16 +154,28 @@ export class AgentServer {
 	}
 
 	/** Passes a tool call to the board. Its id stays the same when it has to be sent again. */
-	private async call(run: AgentRun, folder: WorkFolder | null, name: string, args: unknown): Promise<ToolResult> {
+	private async call(run: AgentRun, reach: Reach, name: string, args: unknown): Promise<ToolResult> {
 		if (!run.tools.includes(name)) return { text: `The tool ${name} is not available in this turn.`, error: true }
 		try {
-			if (name === 'attach_file') return await this.attach(run, folder, args)
+			if (name === 'attach_file') return await this.attach(run, reach.folder, args)
+			if (name === 'open_file') return await this.open(run, reach.received, args)
+			if (name === 'share_folder' && reach.folder) {
+				share(run.threadId, run.session.id, reach.folder)
+				return await this.board.postSafely<ToolResult>(`/runs/${run.id}/share`, {}, { giveUpAfterMs: 60_000 })
+			}
 			const result = await this.board.postSafely<ToolResult>(`/runs/${run.id}/tools/${name}`, { callId: randomUUID(), args }, { giveUpAfterMs: 60_000, timeoutMs: 60_000 })
-			if (result.job) await this.jobs.add(result.job)
+			if (result.job) await this.jobs.add(result.job, reach.shared)
 			return result
 		} catch (e) {
 			return { text: (e as Error).message, error: true }
 		}
+	}
+
+	private async open(run: AgentRun, received: string | null, raw: unknown): Promise<ToolResult> {
+		const parsed = TOOLS.open_file.args.safeParse(raw)
+		if (!parsed.success) return { text: 'Wrong arguments. Expected: {"id": the id shown next to the file in the thread, "from"?: number}', error: true }
+		const { id, from } = parsed.data
+		return openFile(id, await this.board.download(`/runs/${run.id}/files/${encodeURIComponent(id)}`), from ?? 0, received)
 	}
 
 	private async attach(run: AgentRun, folder: WorkFolder | null, raw: unknown): Promise<ToolResult> {
@@ -165,6 +187,6 @@ export class AgentServer {
 		if (!real?.startsWith(realpathSync(folder.path) + sep) || !statSync(real).isFile()) return { text: `There is no file ${parsed.data.path} in your folder.`, error: true }
 		if (statSync(real).size > ASSET_MAX_BYTES) return { text: 'That file is too large. The limit is 20 MB.', error: true }
 		const { id } = await this.board.post<{ id: string }>(`/runs/${run.id}/files?name=${encodeURIComponent(basename(path))}`, await readFile(real), 60_000)
-		return { text: `Attached. File id: ${id}. It appears with your next comment.` }
+		return { text: `Attached. File id: ${id}. It is sent with your next comment, where people and other agents can open it.` }
 	}
 }

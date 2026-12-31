@@ -2,7 +2,7 @@
 //   !reply_page {"path":"a.md"}   no such tool, so it reports the error
 //   !read_board {}                calls a tool
 //   !sh touch x                   runs a shell command
-//   !sleep 500, !crash, !fail, !say text, !recall
+//   !sleep 500, !crash, !fail, !say text, !recall, !show (the last answer)
 // "$name" is replaced by the first id in the last answer, "$v" by its version.
 import { execSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -69,6 +69,7 @@ for (const [, name, rest] of steps) {
 		out({ error: 'It failed on purpose.', final: '' })
 		process.exit(1)
 	} else if (name === 'say') final = rest
+	else if (name === 'show') final = last
 	else if (name === 'silent') final = ''
 	else if (name === 'recall') final = `Earlier turns: ${(memory.match(/You are @/g) ?? []).length}`
 	else if (name === 'sh') {

@@ -152,6 +152,8 @@ pre code { background: none; padding: 0; }
 .mention-menu li[aria-selected='true'], .mention-menu li:hover { background: var(--wash); }
 .handoffs { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 16px 12px; }
 .handoffs select { width: auto; }
+.share-note { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 0 8px 6px 16px; }
+.share-note button { flex: none; }
 
 .page-place { position: fixed; inset: var(--visible-top, 0px) 0 auto; height: var(--visible-height, 100%); z-index: 999; display: flex; justify-content: center; padding: 32px; background: #1d1d1f66; }
 .with-panel .page-place { right: min(var(--panel-w), 100vw); }

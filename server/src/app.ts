@@ -230,6 +230,13 @@ export async function buildApp(config: Config) {
 		publish(id)
 		return { thread: threads.get(b.id, id) }
 	})
+	app.delete('/api/boards/:boardId/threads/:threadId/shares/:sessionId', async (req) => {
+		const b = board(req)
+		const { id } = threads.get(b.id, param(req, 'threadId'))
+		threads.stopSharing(req.login.member, id, param(req, 'sessionId'))
+		publish(id)
+		return { thread: threads.get(b.id, id) }
+	})
 	app.post('/api/threads/:threadId/stop', async (req) => {
 		const thread = threads.row(param(req, 'threadId'))
 		boards.check(req.login.member, thread.board_id)
@@ -381,6 +388,16 @@ export async function buildApp(config: Config) {
 		exec(db, 'INSERT INTO files (id, run_id, name, type, size, w, h) VALUES (?, ?, ?, ?, ?, ?, ?)', file.id, run.id, name, file.type, data.length, file.w, file.h)
 		return { id: file.id }
 	})
+	app.get('/agent/runs/:id/files/:fileId', async (req, reply) => {
+		const run = runs.active(req.agentServer, param(req, 'id'))
+		if (!runs.toolsFor(run).includes('open_file')) throw new HttpError(403, 'This turn may not open files.')
+		const file = one<{ id: string; name: string; author: string }>(db, `SELECT files.id, files.name, members.name AS author FROM files JOIN comments ON comments.id = comment_id
+			JOIN members ON members.id = author_id WHERE files.id = ? AND thread_id = ?`, param(req, 'fileId'), run.thread_id)
+		if (!file) throw new HttpError(404, 'There is no such file in this thread. Use the id shown next to its name in the comments.')
+		const { stream, type, size } = await assets.open(file.id)
+		return reply.headers({ 'content-type': type, 'content-length': size, 'x-file-name': encodeURIComponent(file.name), 'x-file-author': encodeURIComponent(file.author) }).send(stream)
+	})
+	app.post('/agent/runs/:id/share', async (req) => runs.shareFolder(runs.active(req.agentServer, param(req, 'id'))))
 	app.post('/agent/runs/:id/complete', { bodyLimit: 4 * 1024 * 1024 }, async (req) => {
 		runs.complete(req.agentServer, param(req, 'id'), parse(CompleteRequest, req.body))
 		return { ok: true }

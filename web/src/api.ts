@@ -60,6 +60,8 @@ export const api = {
 		request<{ thread: Thread }>('POST', `${threads(boardId)}/${id}/comments`, { body, suggestOnly }).then((r) => r.thread),
 	updateThread: (boardId: string, id: string, change: z.input<typeof UpdateThreadRequest>) =>
 		request<{ thread: Thread }>('PATCH', `${threads(boardId)}/${id}`, change).then((r) => r.thread),
+	stopSharing: (boardId: string, id: string, sessionId: string) =>
+		request<{ thread: Thread }>('DELETE', `${threads(boardId)}/${id}/shares/${sessionId}`).then((r) => r.thread),
 	startDebate: (boardId: string, debate: z.input<typeof StartDebateRequest>) =>
 		request<{ thread: Thread }>('POST', `/boards/${boardId}/debates`, debate).then((r) => r.thread),
 

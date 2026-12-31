@@ -21,7 +21,8 @@ export function AgentsDialog({ onClose }: { onClose(): void }) {
 		<dialog ref={dialog} className="wide" aria-label="Agents" onClose={onClose} onKeyDown={(e) => e.stopPropagation()}>
 			<h2>{view.at !== 'home' && <button className="quiet" onClick={() => setView({ at: 'home' })}>‹</button>} {view.at === 'connect' ? 'Connect an agent server' : view.at === 'add' ? `Add a session from ${view.server.name}` : session ? `@${session.name}` : 'Agents'}</h2>
 			{view.at === 'connect' && <Connect />}
-			{view.at === 'add' && <AddSession server={view.server} onAdded={() => setView({ at: 'home' })} />}
+			{/* Its folders can arrive after the form was opened. */}
+			{view.at === 'add' && <AddSession server={agents.servers.find((x) => x.id === view.server.id) ?? view.server} onAdded={() => setView({ at: 'home' })} />}
 			{session && <EditSession key={session.id} session={session} onGone={() => setView({ at: 'home' })} />}
 			{view.at === 'home' && (
 				<>
@@ -89,9 +90,13 @@ function Connect() {
 }
 
 function FolderAndAccess({ server, level, workspace, onChange }: { server: AgentServerView; level: Level; workspace: string | null; onChange(level: Level, workspace: string | null): void }) {
+	const only = server.workspaces.length === 1 ? server.workspaces[0]!.name : null
+	useEffect(() => {
+		if (level !== 'discuss' && !workspace && only) onChange(level, only)
+	}, [level, workspace, only, onChange])
 	return (
 		<>
-			<label>Access<select value={level} onChange={(e) => onChange(e.target.value as Level, workspace ?? (server.workspaces.length === 1 ? server.workspaces[0]!.name : null))}>{Object.entries(LEVELS).map(([l, text]) => <option key={l} value={l}>{text}</option>)}</select></label>
+			<label>Access<select value={level} onChange={(e) => onChange(e.target.value as Level, workspace)}>{Object.entries(LEVELS).map(([l, text]) => <option key={l} value={l}>{text}</option>)}</select></label>
 			{level !== 'discuss' && (server.workspaces.length ? (
 				<label>Folder<select value={workspace ?? ''} onChange={(e) => onChange(level, e.target.value || null)}><option value="">Choose…</option>{server.workspaces.map((w) => <option key={w.name} value={w.name}>{w.name}{w.git ? ' (Git)' : ''}{w.gpu ? ' (GPU)' : ''}</option>)}</select></label>
 			) : <p className="muted">No folders are registered yet. Add one to ~/.config/ai-board/agents.toml and restart the agent server. The README shows how.</p>)}

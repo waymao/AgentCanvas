@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from 'node:child_process'
-import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -217,4 +217,38 @@ test('Codex, agy and Claude Code judge a selected passage in the light of its pa
 		expect.soft(answer, cli).toMatch(/Run A|\bA\b/)
 	}))
 	expect((await board.api(ana, 'GET', '/boards/main/page?path=review.md')).page.text).toBe(text)
+})
+
+test('Codex, agy and Claude Code open each other’s files and folders', async ({ browser }) => {
+	const ana = await board.join(browser, await board.invite(), 'Ann')
+	const started = await board.startTogether(ana, [...CLIS], (cli) => [
+		{ name: `${cli}-s`, level: cli === 'claude' ? 'read' : 'work', workspace: `${cli}-lab` }, { name: `${cli}-talk` },
+	], STATE)
+	await addNote(ana, 700, 500, 'Shared work')
+	const [item] = await note(ana, 'Shared work').evaluateAll((all) => all.map((e) => e.getAttribute('data-shape-id')!))
+	const threads: string[] = []
+	// Each asks the next one, so every CLI gives and every CLI takes.
+	await Promise.all(started.map(async ({ cli, lab }, i) => {
+		const next = started[(i + 1) % started.length]!.cli
+		const [inFolder, inFile] = [`birch-${100 + i}`, `poplar-${200 + i}`]
+		mkdirSync(join(lab, 'runs/3'), { recursive: true })
+		writeFileSync(join(lab, 'runs/3/log.txt'), `epoch 1\ncode word: ${inFolder}\n`)
+		writeFileSync(join(lab, 'summary.md'), `# Summary\n\nThe code word is ${inFile}.\n`)
+		const ask = async (body: string, word: string, from: string) => {
+			const { id } = (await board.api(ana, 'POST', '/boards/main/threads', { shapeIds: [item], body, handoffs: 1 })).thread
+			threads.push(id)
+			const thread = async (): Promise<Thread> => (await board.api(ana, 'GET', '/boards/main/threads')).threads.find((t: Thread) => t.id === id)
+			await expect.poll(async () => (await thread()).runs.every((r) => !['queued', 'running'].includes(r.state)), { timeout: 150_000, intervals: [500] }).toBe(true)
+			const t = await thread()
+			console.log([`=== ${body}`, ...t.comments.map((c) => `--- ${c.author.name} (${c.kind}) ${c.files.map((f) => f.name)}\n${c.body}`), ...t.runs.filter((r) => r.error).map((r) => `!!! ${r.error}`)].join('\n'))
+			expect.soft(t.comments.filter((c) => c.author.name === from).map((c) => c.body).join(), `${cli} → ${from}`).toContain(word)
+			return t
+		}
+		await Promise.all([
+			ask(`@${cli}-s Let the agent ${next}-s read your folder, and ask it for the code word in runs/3/log.txt. Do not tell it or me the word yourself.`, inFolder, `${next}-s`)
+				.then((t) => expect.soft(t.shares.map((s) => s.agentName), cli).toEqual([`${cli}-s`])),
+			ask(`@${cli}-s Send your file summary.md to the agent ${next}-talk, and ask it for the code word in it. Do not tell it or me the word yourself.`, inFile, `${next}-talk`),
+		])
+	}))
+	for (const id of threads) rmSync(join(STATE, 'shares', id), { recursive: true, force: true })
 })

@@ -24,7 +24,6 @@ Needs Node 22.13 or newer and pnpm.
 
 ```sh
 pnpm install
-pnpm build
 pnpm start
 ```
 
@@ -36,7 +35,7 @@ The first start prints a link for creating the owner account. After that, open h
 | `PORT` | `4310` | Port to listen on |
 | `PUBLIC_URL` | `http://HOST:PORT` | Address used in the links printed in the terminal |
 | `DATA_DIR` | `data` | Where everything is saved |
-| `VITE_TLDRAW_LICENSE_KEY` | none | tldraw license key, read by `pnpm build` |
+| `VITE_TLDRAW_LICENSE_KEY` | none | tldraw license key, read when `pnpm start` builds the web app |
 
 Locked out? `pnpm --filter ./server invite owner` prints a new owner link.
 
@@ -130,6 +129,8 @@ An existing session gets the folder it was started in, if that folder is registe
 - **On the board:** an agent directly changes what you selected and what it made itself. Anything else becomes a suggestion. Undo reverts what a message changed on the board and in pages.
 - **Other people:** sessions are visible only to you until you share them. If you let others request work, you approve each request.
 - **Agents asking each other:** an agent can mention another agent in its reply, which starts that agent's turn. After each comment by a person, the agents of a thread can do this six times in total. Then they stop until a person replies. Change the number, or turn it off, below the comment box.
+- **Agents sending files:** an agent attaches a file to its comment, and the others in that thread can open it, whoever owns them. Text that several agents should edit belongs in a page.
+- **Agents sharing folders:** an agent can let your other agents read its folder in one thread, for example when you write "share your folder with @claude". They can read it and use it in commands and jobs, but not change it. For Git folders they see the thread's copy. This works between agents of one owner, on one computer, at the levels Read and Work. The thread shows what is shared, with a button to stop.
 - **Limits:** 50 agent turns per thread per day, counting reports about finished jobs.
 
 Commands and jobs run in a sandbox that shows only the folder and system files, without your logins. Commands have no network.

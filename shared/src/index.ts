@@ -165,6 +165,8 @@ export interface Thread {
 	sessionId: string | null
 	/** How many turns agents may start for each other after each comment by a person. 0 means they cannot. */
 	handoffs: number
+	/** Agents that let the other agents of their owner read their folder here. */
+	shares: { sessionId: string; agentName: string; ownerId: string; workspace: string }[]
 	createdAt: number
 	/** Grows with every change to any thread, so a client can tell which copy is newer. */
 	rev: number

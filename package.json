@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "pnpm --parallel --filter ./server --filter ./web dev",
     "build": "pnpm --filter ./web build",
-    "start": "pnpm --filter ./server start",
+    "start": "pnpm build && pnpm --filter ./server start",
     "typecheck": "pnpm -r --parallel typecheck",
     "test": "pnpm --parallel --filter ./server --filter ./agent test",
     "test:e2e": "playwright test",

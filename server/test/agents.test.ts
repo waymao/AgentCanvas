@@ -53,7 +53,7 @@ class Agent {
 	running: string[] = []
 	jobs: string[] = []
 	calls = 0
-	private readonly token: string
+	readonly token: string
 	constructor(token: string) {
 		this.token = token
 	}
@@ -481,6 +481,63 @@ test('agents ask each other, and always stop', async () => {
 		await talk()
 	}
 	expect((await ann.thread(thread.id)).runs).toHaveLength(50)
+})
+
+test('agents open the files of their thread, and share folders only among the agents of one owner', async () => {
+	const { agent, ids } = await Agent.connect(ann, 'w-one', 'w-two', 'talker')
+	const bob = await Person.join('Bob')
+	const other = await Agent.connect(bob, 'w-bob')
+	await bob.ok('PATCH', `/api/sessions/${other.ids[0]}`, { shared: true })
+	const thread = await ann.ask([note('A')], '@w-one start')
+	const url = (runId: string, rest: string) => `/runs/${runId}/${rest}`
+	const get = async (from: Agent, path: string) => server.app.inject({ url: `/agent${path}`, headers: { authorization: `Bearer ${from.token}` } })
+
+	const one = (await agent.claim())!
+	expect(one.shared).toEqual([])
+	expect(one.prompt).toContain('share_folder')
+	const sent = await server.app.inject({ method: 'POST', url: `/agent/runs/${one.id}/files?name=report.md`, headers: { authorization: `Bearer ${agent.token}`, 'content-type': 'application/octet-stream' }, payload: Buffer.from('# Report') })
+	const file = sent.json().id as string
+	const said = (await agent.post(url(one.id, 'share'), {})).body.text as string
+	expect(said).toContain('@w-two')
+	expect(said).not.toMatch(/talker|w-bob/)
+	await agent.tool(one.id, 'reply', { markdown: '@w-two please check' })
+	await agent.done(one.id)
+	expect((await ann.thread(thread.id)).shares).toEqual([{ sessionId: ids[0], agentName: 'w-one', ownerId: ann.id, workspace: 'lab' }])
+
+	const two = (await agent.claim())!
+	expect(two.session.name).toBe('w-two')
+	expect(two.shared).toEqual([{ sessionId: ids[0], agent: 'w-one', workspace: 'lab' }])
+	expect(two.prompt).toContain(`report.md (id: ${file})`)
+	const opened = await get(agent, url(two.id, `files/${file}`))
+	expect([opened.body, opened.headers['x-file-name'], opened.headers['x-file-author']]).toEqual(['# Report', 'report.md', 'w-one'])
+	await agent.done(two.id)
+
+	// An agent of somebody else gets the file, which is in the thread, but not the folder.
+	await ann.answer(thread.id, '@w-bob and you?')
+	const bobs = (await other.agent.claim())!
+	expect(bobs.shared).toEqual([])
+	expect((await get(other.agent, url(bobs.id, `files/${file}`))).body).toBe('# Report')
+	await other.agent.done(bobs.id)
+
+	// Files and folders stay in their thread.
+	await ann.ask([note('B')], '@w-two something else')
+	const elsewhere = (await agent.claim())!
+	expect(elsewhere.shared).toEqual([])
+	expect((await get(agent, url(elsewhere.id, `files/${file}`))).statusCode).toBe(404)
+	await agent.done(elsewhere.id)
+
+	// Whoever may not ask an agent to read its folder cannot get there through another agent.
+	await ann.ok('PATCH', `/api/sessions/${ids[1]}`, { grants: [{ memberId: bob.id, level: 'read' }] })
+	await bob.answer(thread.id, '@w-two what is in the folder of w-one?')
+	const forBob = (await agent.claim())!
+	expect([forBob.level, forBob.shared]).toEqual(['read', []])
+	await agent.done(forBob.id)
+
+	const shares = `/api/boards/main/threads/${thread.id}/shares/${ids[0]}`
+	expect((await bob.call('DELETE', shares)).status).toBe(403)
+	expect((await ann.ok('DELETE', shares)).thread.shares).toEqual([])
+	await ann.answer(thread.id, '@w-two again')
+	expect((await agent.claim())!.shared).toEqual([])
 })
 
 test('a job cannot lead to the next job forever', async () => {

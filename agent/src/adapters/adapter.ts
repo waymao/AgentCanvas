@@ -75,7 +75,7 @@ export function which(name: string) {
 const LABELS: Record<ToolName, string> = {
 	read_board: 'Reading the board', view_board: 'Looking at the board', read_thread: 'Reading the thread', read_page: 'Reading a page',
 	add_items: 'Adding items', edit_items: 'Editing items', write_page: 'Writing a page', edit_page: 'Editing a page', suggest_edit: 'Suggesting a change',
-	reply: 'Replying', ask: 'Asking a question', attach_file: 'Attaching a file', start_job: 'Starting a job', submit_position: 'Giving its position',
+	reply: 'Replying', ask: 'Asking a question', attach_file: 'Attaching a file', open_file: 'Opening a file', share_folder: 'Sharing its folder', start_job: 'Starting a job', submit_position: 'Giving its position',
 }
 /** This computer. Web pages must not be able to talk an agent into opening its local services. */
 export const LOCAL_HOSTS = ['localhost', '127.0.0.1', '0.0.0.0', '[::1]']

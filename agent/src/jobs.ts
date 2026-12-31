@@ -8,7 +8,7 @@ import type { z } from 'zod'
 import type { BoardClient } from './board.ts'
 import { type AgentConfig, STATE_DIR } from './config.ts'
 import { changes, collect, type WorkFolder, writable } from './folders.ts'
-import { gitIdentity, sandboxed } from './sandbox.ts'
+import { gitIdentity, type Mount, sandboxed } from './sandbox.ts'
 
 const run = promisify(execFile)
 const DIR = join(STATE_DIR, 'jobs')
@@ -50,11 +50,13 @@ export class Jobs {
 
 	ids = () => [...this.jobs.keys()]
 
-	async add(job: AgentJob) {
+	/** Extra mounts are the folders that other agents shared with the turn. */
+	async add(job: AgentJob, extra: Mount[] = []) {
 		if (this.jobs.has(job.id)) return
 		const workspace = this.config.workspaces.get(job.workspace)
 		if (!workspace) throw new Error(`The folder ${job.workspace} is not registered here.`)
 		const folder = await writable(workspace, { id: job.threadId, number: job.threadNumber })
+		folder.mounts.push(...extra)
 		await mkdir(join(DIR, job.id), { recursive: true, mode: 0o700 })
 		this.save({ ...job, agent: this.config.name, state: 'queued', folder, commit: null, createdAt: Date.now(), startedAt: null, endedAt: null, exitCode: null, reported: false })
 	}

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import {
 	type AgentRun, type BeatResponse, type ClaimRequest, type CompleteRequest, type JobUpdate, type Level, lowerLevel, type Member, mentionsIn,
 	TOOLS, type ToolName, type Work,
+	type ToolResult,
 } from '@ai-board/shared'
 import type { z } from 'zod'
 import type { Agents, SessionRow } from './agents.ts'
@@ -233,7 +234,7 @@ export class Runs {
 			id: run.id,
 			session: { id: session.id, name: session.name, cliSessionId: extra.cliSessionId, fork: extra.fork, folder: session.folder, model: session.model },
 			level: run.level, workspace: run.level === 'discuss' ? null : session.workspace, threadId: thread.id, threadNumber: thread.number,
-			prompt: extra.prompt, tools: this.toolsFor(run), maxMinutes: MAX_MINUTES,
+			prompt: extra.prompt, shared: run.kind === 'debate' ? [] : this.sharedWith(run, session, thread), tools: this.toolsFor(run), maxMinutes: MAX_MINUTES,
 		}
 	}
 
@@ -277,6 +278,34 @@ export class Runs {
 		})
 		return agents.length ? { agents, left: this.handoffsLeft(thread) } : null
 	}
+	/**
+	 * Folders this turn may read. Only between agents of one owner, and only what the person who asked could
+	 * also have asked the other agent to read.
+	 */
+	private sharedWith(run: RunRow, session: SessionRow, thread: ThreadRow): AgentRun['shared'] {
+		const sessions = new Map(this.agents.rows().map((s) => [s.id, s]))
+		return this.threads.shares(thread.id).flatMap((share) => {
+			const s = sessions.get(share.sessionId)
+			if (!s || s.id === session.id || s.owner_id !== session.owner_id) return []
+			const level = this.levelOn(thread.board_id, s, run.requested_by)
+			return level && level !== 'discuss' ? [{ sessionId: s.id, agent: s.name, workspace: share.workspace }] : []
+		})
+	}
+	/** An agent shares its folder in the thread it is working in. */
+	shareFolder(run: RunRow): ToolResult {
+		if (!this.toolsFor(run).includes('share_folder')) return { text: 'You cannot share a folder in this turn.', error: true }
+		const session = this.agents.row(run.session_id)
+		const thread = this.threads.row(run.thread_id)
+		const readers = this.agents.rows().filter((s) => {
+			const level = s.id === session.id || s.owner_id !== session.owner_id || !s.workspace ? null : this.levelOn(thread.board_id, s, run.requested_by)
+			return level && level !== 'discuss'
+		})
+		if (!session.workspace || !readers.length) return { text: 'No other agent here could read your folder. Send files with attach_file instead.', error: true }
+		this.threads.share(thread.id, session.id, session.workspace)
+		this.publish(thread.id)
+		return { text: `Shared. From their next turn in this thread, ${readers.map((s) => `@${s.name}`).join(', ')} can read your folder and will be told where it is. Name files by their path inside it. All other agents need attach_file.` }
+	}
+
 	names() {
 		const names = new Map(all<{ id: string; name: string }>(this.db, 'SELECT id, name FROM members').map((m) => [m.id, m.name]))
 		return (id: string) => names.get(id) ?? 'someone'
@@ -288,7 +317,7 @@ export class Runs {
 			WHERE thread_id = ? AND comments.rowid > ? AND comments.rowid <= ? AND comments.kind <> 'system' AND author_id <> ? ${options.peopleOnly ? "AND members.kind = 'person'" : ''}
 			ORDER BY comments.rowid`, threadId, after, upto, options.exceptBy ?? '').map((c) => ({
 			author: c.name, isAgent: c.kind === 'agent', at: c.created_at, body: c.body,
-			files: all<{ name: string }>(this.db, 'SELECT name FROM files WHERE comment_id = ?', c.id).map((f) => f.name),
+			files: all<{ id: string; name: string }>(this.db, 'SELECT id, name FROM files WHERE comment_id = ?', c.id),
 		}))
 	}
 

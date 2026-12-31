@@ -17,8 +17,8 @@ const git = async (cwd: string, ...args: string[]) => (await run('git', ['-C', c
 export interface WorkFolder {
 	path: string
 	mounts: Mount[]
-	/** For Git folders: the branch and where it started. */
-	branch: { name: string; base: string } | null
+	/** For Git folders: the branch, where it started, and the repository's files that the copy relies on. */
+	branch: { name: string; base: string; objects?: string } | null
 }
 
 /** For reading: the real folder, without write access. */
@@ -46,7 +46,7 @@ export async function writable(w: Workspace, thread: { id: string; number: numbe
 	return {
 		path: dir,
 		mounts: [{ path: dir, write: true }, { path: shared }, ...extra],
-		branch: { name, base: (await readFile(join(home, 'base'), 'utf8')).trim() },
+		branch: { name, base: (await readFile(join(home, 'base'), 'utf8')).trim(), objects: shared },
 	}
 }
 
