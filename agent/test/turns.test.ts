@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import { ann, dir, server, serverId, startBoard, session, board, texts, note, say, thread, until } from './system.ts'
@@ -64,6 +64,14 @@ test('an existing session reads or works in the folder it was started in', async
 	await until(work, 'done')
 	expect(thread(work).diff!.patch).toContain('+two')
 	expect(existsSync(join(dir, 'repo/new.txt'))).toBe(false)
+	// What Git leaves out can be read in the original, and sent from there, but not changed.
+	writeFileSync(join(dir, 'repo/weights.pt'), 'WEIGHTS')
+	say(work, `@old\n!attach_file {"path":"${join(dir, 'repo/weights.pt')}"}\n!sh cat ${join(dir, 'repo/weights.pt')} && cd ${join(dir, 'repo')} && touch mine`)
+	await until(work, 'done,done')
+	expect(thread(work).comments.at(-1)!).toMatchObject({ body: expect.stringContaining('Read-only file system'), files: [{ name: 'weights.pt' }] })
+	say(work, `@old\n!attach_file {"path":"${join(dir, 'secret.txt')}"}`)
+	await until(work, 'done,done,done')
+	expect(thread(work).comments.at(-1)!).toMatchObject({ body: expect.stringContaining('There is no file'), files: [] })
 	const prompts = readdirSync(join(dir, 'state/fake-cli')).map((f) => readFileSync(join(dir, 'state/fake-cli', f), 'utf8')).join()
-	expect(prompts).toContain(`you cannot work in ${join(dir, 'repo')}. Your own copy of it is ${join(dir, 'state/clones/repo')}`)
+	expect(prompts).toContain(`Work in ${join(dir, 'state/clones/repo')}`)
 }, 30_000)

@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve, sep } from 'node:path'
 import {
-	type AgentRun, ASSET_MAX_BYTES, type BeatResponse, type ClaimRequest, type CompleteRequest, TOOLS, type ToolResult, type Work,
+	AGENT_FILE_MAX_BYTES, AGENT_PROTOCOL, type AgentRun, type AnswerRequest, type BeatResponse, type ClaimRequest, type CompleteRequest, TOOLS, type ToolResult, type Work,
 } from '@ai-board/shared'
 import type { z } from 'zod'
 import type { Adapter } from './adapters/adapter.ts'
@@ -12,6 +12,7 @@ import { BoardClient, BoardError } from './board.ts'
 import { type AgentConfig, workspaceInfo, workspaceOf } from './config.ts'
 import { changes, readOnly, type WorkFolder, writable } from './folders.ts'
 import { Jobs } from './jobs.ts'
+import { branches, merge } from './merge.ts'
 import type { Mount } from './sandbox.ts'
 import { openFile, receivedMount, share, sharedWith } from './sharing.ts'
 import { runTurn, type TurnOptions } from './turn.ts'
@@ -47,7 +48,7 @@ export class AgentServer {
 		let connected: boolean | null = null
 		while (!this.stopping) {
 			const request: z.input<typeof ClaimRequest> = {
-				version: this.version, problem: this.problem, running: [...this.running.keys()], jobs: this.jobs.ids(), hasRoom: this.running.size < this.config.parallel,
+				protocol: AGENT_PROTOCOL, version: this.version, problem: this.problem, running: [...this.running.keys()], jobs: this.jobs.ids(), hasRoom: this.running.size < this.config.parallel,
 				workspaces: [...this.config.workspaces.values()].map(workspaceInfo),
 				// The first answer comes at once, to show that the connection works. While busy, come back
 				// soon, so a free place is used quickly.
@@ -58,7 +59,8 @@ export class AgentServer {
 				if (connected !== true) console.log(`${this.config.name}: Connected to ${this.config.board}`)
 				connected = true
 				if (work?.type === 'run') void this.run(work.run)
-				else if (work) void this.find(work.requestId, work.query)
+				else if (work?.type === 'find-sessions') void this.find(work.requestId, work.query)
+				else if (work) void this.answer(work)
 			} catch (e) {
 				if (connected !== false) console.error(`${this.config.name}: ${(e as Error).message}`)
 				connected = false
@@ -78,6 +80,23 @@ export class AgentServer {
 			(e: Error) => ({ sessions: [], error: `Could not list the sessions: ${e.message}`.slice(0, 1000) })
 		)
 		await this.board.post('/found-sessions', { requestId, ...result }).catch((e) => console.error(e.message))
+	}
+
+	/** Looks at a repository, or merges in it, for its owner. */
+	private async answer(q: Extract<Work, { type: 'branches' | 'merge' }>) {
+		const answer: z.input<typeof AnswerRequest> = { requestId: q.requestId }
+		try {
+			const w = this.config.workspaces.get(q.workspace)
+			if (!w) throw new Error(`The folder ${q.workspace} is not registered on this machine.`)
+			if (q.type === 'branches') answer.branches = await branches(w, q.branch)
+			else {
+				answer.merged = await merge(w, q)
+				console.log(`Merged ${q.branch} into ${q.into} in ${w.name}`)
+			}
+		} catch (e) {
+			answer.error = (e as Error).message.slice(0, 2000)
+		}
+		await this.board.postSafely('/answers', answer, { giveUpAfterMs: 30_000 }).catch((e) => console.error(e.message))
 	}
 
 	private async run(run: AgentRun) {
@@ -143,7 +162,7 @@ export class AgentServer {
 	private whereabouts(run: AgentRun, folder: WorkFolder | null) {
 		const real = this.config.workspaces.get(run.workspace ?? '')?.path
 		if (!folder?.branch || !real) return ''
-		return `## Where your folder is\nIn this thread, you cannot work in ${real}. Your own copy of it is ${folder.path}, on the branch ${folder.branch.name}. Use that path instead wherever you remember the old one. The copy holds what was committed: files that are not in Git and changes that were not committed are missing from it.\n\n`
+		return `## Where your folder is\nWork in ${folder.path}. It is your own copy of ${real} for this thread, on the branch ${folder.branch.name}. Use it wherever you remember the old path. It holds only what was committed to Git.\nYou can read the original, ${real}, but not change it. Use it for what is not in Git, such as a Python environment (.venv), data, weights and uncommitted changes. An environment there may load the original's code, so put your copy first, for example with PYTHONPATH.\nTo bring in newer commits: git fetch ${real} <branch> && git merge FETCH_HEAD\n\n`
 	}
 
 	private async folder(run: AgentRun): Promise<WorkFolder | null> {
@@ -184,9 +203,10 @@ export class AgentServer {
 		const path = resolve(folder.path, parsed.data.path)
 		// Checked after following links, so a link cannot lead out of the folder.
 		const real = existsSync(path) ? realpathSync(path) : null
-		if (!real?.startsWith(realpathSync(folder.path) + sep) || !statSync(real).isFile()) return { text: `There is no file ${parsed.data.path} in your folder.`, error: true }
-		if (statSync(real).size > ASSET_MAX_BYTES) return { text: 'That file is too large. The limit is 20 MB.', error: true }
-		const { id } = await this.board.post<{ id: string }>(`/runs/${run.id}/files?name=${encodeURIComponent(basename(path))}`, await readFile(real), 60_000)
+		const roots = [folder.path, folder.branch?.original].filter((p) => p !== undefined).map((p) => realpathSync(p) + sep)
+		if (!real || !roots.some((root) => real.startsWith(root)) || !statSync(real).isFile()) return { text: `There is no file ${parsed.data.path} in your folder.`, error: true }
+		if (statSync(real).size > AGENT_FILE_MAX_BYTES) return { text: `That file is too large. The limit is ${AGENT_FILE_MAX_BYTES / 1024 / 1024} MB. Another agent of your owner can read it in place after you call share_folder.`, error: true }
+		const { id } = await this.board.post<{ id: string }>(`/runs/${run.id}/files?name=${encodeURIComponent(basename(path))}`, await readFile(real), 300_000)
 		return { text: `Attached. File id: ${id}. It is sent with your next comment, where people and other agents can open it.` }
 	}
 }

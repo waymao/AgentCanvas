@@ -5,6 +5,8 @@ export const COMMENT_MAX_LENGTH = 20_000
 export const ASSET_MAX_BYTES = 20 * 1024 * 1024
 /** Photos and videos in pages. */
 export const PAGE_MEDIA_MAX_BYTES = 100 * 1024 * 1024
+/** Files that agents attach, such as model weights. */
+export const AGENT_FILE_MAX_BYTES = 200 * 1024 * 1024
 
 /** The owner is the administrator of the whole installation. Each board has an owner of its own. */
 export type MemberRole = 'owner' | 'member'
@@ -143,6 +145,25 @@ export interface DiffView {
 	workspace: string
 	stat: string
 	patch: string
+	/** The newest commit of the branch. Missing for changes from before the board kept it. */
+	commit?: string | null
+	/** Who runs the agent server that has the repository. Only they can merge. */
+	ownerId: string | null
+	merged?: { into: string; commit: string; by: string; at: number }[]
+}
+
+/** A branch that an agent's work can be merged into. */
+export interface BranchInfo {
+	name: string
+	/** The one checked out in your folder. */
+	current: boolean
+	/** It already has the agent's work. */
+	merged: boolean
+}
+export const MergeRequest = z.object({ into: z.string().min(1).max(250), commit: z.string().max(100).nullish() })
+export interface MergeResult {
+	into: string
+	commit: string
 }
 
 export type ThreadStatus = 'open' | 'approval' | 'queued' | 'running' | 'waiting' | 'experiment' | 'reported' | 'failed'
@@ -195,6 +216,8 @@ export interface AgentServerView {
 	version: string | null
 	/** Why it cannot take work, for example a failed safety check. */
 	problem: string | null
+	/** It runs code from before a change that the board relies on. */
+	outdated: boolean
 	workspaces: WorkspaceInfo[]
 }
 
@@ -250,6 +273,8 @@ export type BoardMessage =
 	| { type: 'thread'; thread: Thread }
 	| { type: 'agents' }
 	| { type: 'boards' }
+	/** The web app was built again. */
+	| { type: 'build' }
 	| { type: 'page'; path: string; version: string | null; by: string }
 
 export const AGENT_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/

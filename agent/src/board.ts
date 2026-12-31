@@ -39,7 +39,7 @@ export class BoardClient {
 		return data
 	}
 
-	async download(path: string, timeoutMs = 60_000): Promise<Download> {
+	async download(path: string, timeoutMs = 300_000): Promise<Download> {
 		let res: Response
 		try {
 			res = await fetch(this.url + path, { headers: { authorization: `Bearer ${this.token}` }, signal: AbortSignal.timeout(timeoutMs) })

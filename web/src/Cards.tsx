@@ -1,4 +1,4 @@
-import type { DebateView, DiffView, JobView, RunView, SuggestionView, Thread } from '@ai-board/shared'
+import type { BranchInfo, DebateView, DiffView, JobView, RunView, SuggestionView, Thread } from '@ai-board/shared'
 import { type ReactNode, useEffect, useState } from 'react'
 import { api } from './api.ts'
 import { useBoard } from './BoardPage.tsx'
@@ -144,8 +144,8 @@ export function JobCard({ job }: { job: JobView }) {
 	)
 }
 
-export function DiffCard({ diff }: { diff: DiffView }) {
-	const command = `git merge ${diff.branch}`
+export function DiffCard({ threadId, diff }: { threadId: string; diff: DiffView }) {
+	const { me } = useBoard()
 	return (
 		<div className="card">
 			<p>Code changes on <code>{diff.branch}</code> <span className="muted">in {diff.workspace}</span></p>
@@ -154,8 +154,46 @@ export function DiffCard({ diff }: { diff: DiffView }) {
 				<summary className="muted">Show changes</summary>
 				<pre className="patch">{diff.patch.split('\n').map((l, i) => <span key={i} className={l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : undefined}>{l}{'\n'}</span>)}</pre>
 			</details>
-			<p className="muted">To take them over, run <code>{command}</code> in your repository.</p></>}
+			{diff.merged?.map((m) => <p key={m.into}>✓ Merged into <code>{m.into}</code> <span className="muted">by {m.by} · {m.commit.slice(0, 7)}</span></p>)}
+			{diff.ownerId === me.id
+				? <Merge key={diff.commit} threadId={threadId} diff={diff} />
+				: <p className="muted">The owner of the agent can merge them.</p>}</>}
 		</div>
+	)
+}
+
+/** Merges the agent's branch into one of the owner's branches. */
+function Merge({ threadId, diff }: { threadId: string; diff: DiffView }) {
+	const [branches, setBranches] = useState<BranchInfo[] | null>(null)
+	const [into, setInto] = useState('')
+	const { busy, error, run } = useAction()
+	const load = async () => {
+		const list = await api.branches(threadId)
+		setBranches(list)
+		const open = list.filter((b) => !b.merged)
+		setInto((open.find((b) => b.current) ?? open[0])?.name ?? '')
+	}
+	if (!branches) return <div className="row"><Act className="primary" onAct={load}>Merge into a branch…</Act></div>
+	return (
+		<form className="merge" onSubmit={(e) => {
+			e.preventDefault()
+			void run(async () => {
+				await api.merge(threadId, into, diff.commit ?? null)
+				setBranches(null)
+			})
+		}}>
+			<label>Merge into
+				<select value={into} onChange={(e) => setInto(e.target.value)}>
+					{!into && <option value="">No branch left</option>}
+					{branches.map((b) => <option key={b.name} value={b.name} disabled={b.merged}>{b.name}{b.current ? ' (checked out)' : ''}{b.merged ? ' · already merged' : ''}</option>)}
+				</select>
+			</label>
+			<div className="row">
+				<button className="primary" disabled={busy || !into}>{busy ? 'Merging…' : 'Merge'}</button>
+				<button type="button" className="quiet" onClick={() => setBranches(null)}>Cancel</button>
+			</div>
+			{error && <p className="error" role="alert">{error}</p>}
+		</form>
 	)
 }
 

@@ -18,7 +18,7 @@ export interface WorkFolder {
 	path: string
 	mounts: Mount[]
 	/** For Git folders: the branch, where it started, and the repository's files that the copy relies on. */
-	branch: { name: string; base: string; objects?: string } | null
+	branch: { name: string; base: string; objects?: string; original?: string } | null
 }
 
 /** For reading: the real folder, without write access. */
@@ -30,7 +30,8 @@ export const readOnly = (w: Workspace): WorkFolder => ({
 
 /**
  * For working: a Git folder gets its own copy and branch for each thread, so your checkout and your
- * repository's settings stay out of the agent's reach. Other folders are used directly.
+ * repository's settings stay as they are. It can also read the original, for what Git leaves out: a Python
+ * environment, data, weights. Other folders are used directly.
  * Thread numbers repeat when there is more than one board, so copies and branches carry the thread's id.
  */
 export async function writable(w: Workspace, thread: { id: string; number: number }): Promise<WorkFolder> {
@@ -45,8 +46,8 @@ export async function writable(w: Workspace, thread: { id: string; number: numbe
 	const shared = resolve(w.path, await git(w.path, 'rev-parse', '--git-common-dir'), 'objects')
 	return {
 		path: dir,
-		mounts: [{ path: dir, write: true }, { path: shared }, ...extra],
-		branch: { name, base: (await readFile(join(home, 'base'), 'utf8')).trim(), objects: shared },
+		mounts: [{ path: dir, write: true }, { path: shared }, { path: w.path }, ...extra],
+		branch: { name, base: (await readFile(join(home, 'base'), 'utf8')).trim(), objects: shared, original: w.path },
 	}
 }
 
@@ -111,7 +112,7 @@ export async function collect(w: Workspace, folder: WorkFolder): Promise<{ commi
 		await git(w.path, 'fetch', '-q', '--no-tags', '--no-write-fetch-head', join(out, 'bundle'), `+refs/heads/board-export:refs/heads/${name}`).catch(() => {
 			note += `\n(The branch ${name} in your repository was not updated. Is it checked out?)`
 		})
-		return { commit, diff: { branch: name, workspace: w.name, stat: (await read('stat')).trimEnd() + note, patch: await read('patch') } }
+		return { commit, diff: { commit, branch: name, workspace: w.name, stat: (await read('stat')).trimEnd() + note, patch: await read('patch') } }
 	} finally {
 		await rm(out, { recursive: true, force: true })
 	}

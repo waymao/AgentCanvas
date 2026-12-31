@@ -5,7 +5,7 @@ import { addNote, select, TestBoard } from './board.ts'
 
 const board = new TestBoard()
 test.beforeAll(() => board.start())
-test.afterAll(() => board.stop())
+test.afterAll(() => board.cleanUp())
 
 test('people see which folder an agent shares, and can stop it', async ({ browser }, info) => {
 	const ana = await board.join(browser, board.ownerLink, 'Ana')

@@ -33,6 +33,7 @@ export function AgentsDialog({ onClose }: { onClose(): void }) {
 								<h3><span className={server.online ? 'light on' : 'light'} /> {server.name} <span className="muted">{CLI_NAMES[server.cli]}{server.version && ` · ${server.version}`} · {server.online ? 'connected' : 'offline'}</span></h3>
 								{server.ownerId === me.id && <button className="quiet" onClick={() => setView({ at: 'add', server })}>Add session</button>}
 							</div>
+							{server.online && server.outdated && <p className="error">It runs an older version than the board, so new features are missing. {server.ownerId === me.id ? 'Restart pnpm agent start in its terminal.' : 'Its owner has to restart it.'}</p>}
 							{server.problem && <p className="error">{server.problem}</p>}
 							<ul className="sessions">
 								{agents.sessions.filter((s) => s.serverId === server.id).map((s) => (

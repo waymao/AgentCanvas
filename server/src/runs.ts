@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import {
-	type AgentRun, type BeatResponse, type ClaimRequest, type CompleteRequest, type JobUpdate, type Level, lowerLevel, type Member, mentionsIn,
+	type AgentRun, type BeatResponse, type BranchInfo, type ClaimRequest, type CompleteRequest, type JobUpdate, type Level, lowerLevel, type Member, mentionsIn, type MergeResult,
 	TOOLS, type ToolName, type Work,
 	type ToolResult,
 } from '@ai-board/shared'
@@ -169,8 +169,8 @@ export class Runs {
 		}
 		const until = Date.now() + request.waitMs
 		while (!gone.aborted) {
-			const search = this.agents.takeSearch(serverId)
-			if (search) return { type: 'find-sessions', requestId: search.requestId, query: search.query }
+			const question = this.agents.takeQuestion(serverId)
+			if (question) return question
 			const run = request.hasRoom && !request.problem ? this.next(serverId) : null
 			if (run) return { type: 'run', run }
 			const left = until - Date.now()
@@ -367,7 +367,7 @@ export class Runs {
 		const cancelled = r.outcome === 'cancelled' || run.stop_requested
 		transaction(this.db, () => {
 			if (r.cliSessionId && run.kind !== 'debate') this.remember(run.session_id, r.cliSessionId)
-			if (r.diff) exec(this.db, 'UPDATE threads SET diff = ? WHERE id = ?', JSON.stringify(r.diff), run.thread_id)
+			if (r.diff) this.threads.setDiff(run.thread_id, serverId, r.diff)
 			if (r.outcome === 'done' && !cancelled) {
 				exec(this.db, 'INSERT INTO seen (session_id, thread_id, upto) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET upto = excluded.upto', run.session_id, run.thread_id, run.upto)
 			}
@@ -412,6 +412,31 @@ export class Runs {
 		}
 		this.end(run, 'interrupted', 'The agent server stopped in the middle of this turn. Its changes so far are kept. Retry when you are ready.')
 		this.finished(run)
+	}
+
+	// --- merging what agents committed
+
+	/** The repository that a thread's changes are in, if this person may merge them. */
+	private changesOf(member: Member, threadId: string) {
+		const diff = this.threads.diff(threadId)
+		if (!diff?.patch || !diff.serverId) throw new HttpError(404, 'This thread has no changes to merge.')
+		if (diff.ownerId !== member.id) throw new HttpError(403, 'Only the owner of the agent can merge its changes, because they are in a repository on their computer.')
+		return { serverId: diff.serverId, workspace: diff.workspace, branch: diff.branch }
+	}
+	branches(member: Member, threadId: string): Promise<BranchInfo[]> {
+		const { serverId, ...where } = this.changesOf(member, threadId)
+		const answer = this.agents.ask<BranchInfo[]>(member, serverId, { type: 'branches', ...where })
+		this.wake(serverId)
+		return answer
+	}
+	async merge(member: Member, threadId: string, into: string, commit: string | null): Promise<MergeResult> {
+		const { serverId, ...where } = this.changesOf(member, threadId)
+		const answer = this.agents.ask<MergeResult>(member, serverId, { type: 'merge', ...where, commit, into })
+		this.wake(serverId)
+		const result = await answer
+		this.threads.setMerged(threadId, member, result)
+		this.publish(threadId)
+		return result
 	}
 
 	// --- people's buttons
@@ -537,7 +562,7 @@ export class Runs {
 		const state = over && job.stop_requested ? 'stopped' : u.state
 		if (state !== job.state || u.log !== job.log) {
 			exec(this.db, 'UPDATE jobs SET state = ?, exit_code = ?, commit_id = coalesce(?, commit_id), log = ?, started_at = ?, ended_at = ? WHERE id = ?', state, u.exitCode, u.commit, u.log, u.startedAt, over ? (u.endedAt ?? Date.now()) : null, id)
-			if (u.diff) exec(this.db, 'UPDATE threads SET diff = ? WHERE id = ?', JSON.stringify(u.diff), job.thread_id)
+			if (u.diff) this.threads.setDiff(job.thread_id, serverId, u.diff)
 			this.changed(job.thread_id, job.session_id, `job.${state}`)
 		}
 		// Wake the agent to report, unless a person stopped the job.

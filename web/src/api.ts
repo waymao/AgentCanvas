@@ -1,5 +1,5 @@
 import type {
-	AddSessionRequest, AgentServerView, BoardView, Cli, CreateThreadRequest, DebateAction, FoundSession, Member, PageInfo, PageRevision, PageView, RunAction, SavePageRequest,
+	AddSessionRequest, AgentServerView, BoardView, BranchInfo, Cli, CreateThreadRequest, DebateAction, FoundSession, Member, MergeResult, PageInfo, PageRevision, PageView, RunAction, SavePageRequest,
 	SessionView, StartDebateRequest, SuggestionAction, Thread, UpdateBoardRequest, UpdateSessionRequest, UpdateThreadRequest,
 } from '@ai-board/shared'
 import type { z } from 'zod'
@@ -65,6 +65,9 @@ export const api = {
 	startDebate: (boardId: string, debate: z.input<typeof StartDebateRequest>) =>
 		request<{ thread: Thread }>('POST', `/boards/${boardId}/debates`, debate).then((r) => r.thread),
 
+	build: () => request<{ script: string | null }>('GET', '/build').then((r) => r.script),
+	branches: (threadId: string) => request<{ branches: BranchInfo[] }>('GET', `/threads/${threadId}/branches`).then((r) => r.branches),
+	merge: (threadId: string, into: string, commit: string | null) => request<MergeResult>('POST', `/threads/${threadId}/merge`, { into, commit }),
 	stopThread: (id: string) => request('POST', `/threads/${id}/stop`),
 	run: (id: string, action: z.input<typeof RunAction>['action']) => request<{ undone?: number; skipped?: number }>('POST', `/runs/${id}`, { action }),
 	suggestion: (id: string, action: z.input<typeof SuggestionAction>['action']) => request('POST', `/suggestions/${id}`, { action }),

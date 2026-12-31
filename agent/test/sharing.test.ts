@@ -53,7 +53,8 @@ test('an agent reads the folder of another one, also in a job, and cannot change
 	say(id, `@reader\n!sh cd ${inside} && touch mine.txt`)
 	await until(id, 'done,done,done,done,done')
 	expect(thread(id).comments.at(-1)!.body).toContain('Read-only file system')
-	say(id, `@reader\n!sh cat ${join(dir, 'secret.txt')} ${join(dir, 'repo/a.txt')}`)
+	// The original comes along, for what is not in Git. Nothing beside it does.
+	say(id, `@reader\n!sh cat ${join(dir, 'repo/a.txt')} && cat ${join(dir, 'secret.txt')}`)
 	await until(id, 'done,done,done,done,done,done')
 	expect(thread(id).comments.at(-1)!.body).toContain('No such file')
 

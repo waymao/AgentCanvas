@@ -53,11 +53,12 @@ export function Composer({ draftKey, label, start = '', onSend }: Props) {
 	const send = async (e?: FormEvent) => {
 		e?.preventDefault()
 		if (!hasText(body, start) || busy) return
+		// Before sending: asking another agent replaces this box, and the new one would begin with the old draft.
+		drafts.delete(draftKey)
 		if (await run(() => onSend(body, suggestOnly && asked.length > 0))) {
 			setBody(start)
-			drafts.delete(draftKey)
 			setMenu(null)
-		}
+		} else drafts.set(draftKey, body)
 	}
 	const onKeyDown = (e: KeyboardEvent) => {
 		if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) return void send()
@@ -136,9 +137,11 @@ export function SessionHint({ session: s }: { session: SessionView }) {
 }
 
 function Notice({ session: s }: { session: SessionView }) {
-	const { me } = useBoard()
+	const { me, agents } = useBoard()
+	const server = agents.servers.find((x) => x.id === s.serverId)
 	if (s.state === 'offline') return <p className="muted">@{s.name} is offline. It will start when its agent server is back.</p>
 	if (s.yourLevel === 'work' && s.ownerId !== me.id) return <p className="muted">{s.ownerName} has to approve this before @{s.name} starts.</p>
+	if (server?.online && server.outdated) return <p className="muted">The agent server of @{s.name} runs an older version, so new features are missing. {s.ownerId === me.id ? 'Restart pnpm agent start.' : `Ask ${s.ownerName} to restart it.`}</p>
 	if (s.state === 'running' || s.state === 'queued') return <p className="muted">@{s.name} is busy and will do this next.</p>
 	return null
 }

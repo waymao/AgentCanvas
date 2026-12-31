@@ -303,3 +303,28 @@ dialog pre { width: 100%; }
 	.home { padding-inline: 14px; }
 	.board-grid { grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 12px; }
 }
+
+/* Merging an agent's branch */
+.merge { display: grid; gap: 8px; margin-top: 8px; }
+.merge label { display: grid; gap: 4px; }
+.merge .error { margin: 0; }
+
+/* Offered after the web app was built again */
+.new-build { position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%); z-index: 1000; display: flex; align-items: center; gap: 12px; margin: 0; padding: 8px 8px 8px 16px; border-radius: 10px; background: #fff; box-shadow: 0 2px 12px rgb(0 0 0 / .2); white-space: nowrap; }
+
+/* Pictures and videos in comments, and their large view */
+.thumb { position: relative; padding: 0; border: 0; background: none; cursor: zoom-in; max-width: 100%; }
+.thumb video { display: block; max-width: 100%; max-height: 260px; min-height: 60px; border: 1px solid var(--line); border-radius: 6px; background: #000; pointer-events: none; }
+.thumb .play { position: absolute; inset: 0; margin: auto; width: 44px; height: 44px; border-radius: 50%; background: #000a; }
+.thumb .play::after { content: ''; position: absolute; left: 17px; top: 13px; border: solid transparent; border-width: 9px 0 9px 14px; border-left-color: #fff; }
+.markdown img.zoom { cursor: zoom-in; }
+.preview-dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; }
+.preview-dialog[open] { gap: 0; }
+.preview-dialog::backdrop { background: #000b; }
+.preview-dialog header { display: flex; align-items: center; gap: 4px; padding: 8px 12px; background: #fff; }
+.preview-dialog .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.preview-dialog header a { text-decoration: none; }
+.preview-dialog .stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.preview-dialog .stage img, .preview-dialog .stage video { max-width: 100%; max-height: 100%; border-radius: 6px; background: #fff; }
+.preview-dialog .stage video { background: #000; }
+.preview-dialog .stage p { padding: 16px; border-radius: 8px; background: #fff; }

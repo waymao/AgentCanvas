@@ -1,10 +1,10 @@
-import { createReadStream, existsSync } from 'node:fs'
+import { createReadStream, existsSync, unwatchFile, watchFile } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
-import { extname } from 'node:path'
+import { extname, join } from 'node:path'
 import {
-	AcceptInviteRequest, AddCommentRequest, AddServerRequest, AddSessionRequest, ASSET_MAX_BYTES, BeatRequest, ClaimRequest,
+	AcceptInviteRequest, AddCommentRequest, AddServerRequest, AddSessionRequest, AGENT_FILE_MAX_BYTES, AnswerRequest, ASSET_MAX_BYTES, BeatRequest, ClaimRequest,
 	CompleteRequest, CreateBoardRequest, CreateThreadRequest, DebateAction, FoundSessionsRequest, JobUpdate, LoginRequest, type Member, RunAction,
-	SavePageRequest, StartDebateRequest, SuggestionAction, ToolCallRequest, UpdateBoardRequest, UpdateSessionRequest, UpdateThreadRequest, PAGE_MEDIA_MAX_BYTES,
+	MergeRequest, SavePageRequest, StartDebateRequest, SuggestionAction, ToolCallRequest, UpdateBoardRequest, UpdateSessionRequest, UpdateThreadRequest, PAGE_MEDIA_MAX_BYTES,
 } from '@ai-board/shared'
 import cookie from '@fastify/cookie'
 import fastifyStatic from '@fastify/static'
@@ -13,7 +13,7 @@ import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import type { z } from 'zod'
 import { Accounts, LOGIN_TTL } from './accounts.ts'
 import { Agents } from './agents.ts'
-import { Assets } from './assets.ts'
+import { Assets, typeOf } from './assets.ts'
 import type { Board } from './board.ts'
 import { Boards } from './boards.ts'
 import { Canvas } from './canvas.ts'
@@ -180,9 +180,22 @@ export async function buildApp(config: Config) {
 			.header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox")
 			.header('X-Content-Type-Options', 'nosniff')
 	}
+	/** Players ask for parts, to start quickly and to jump. */
+	const sendParts = (req: FastifyRequest, reply: FastifyReply, file: string, size: number) => {
+		reply.header('Accept-Ranges', 'bytes')
+		const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '')
+		if (!range || (!range[1] && !range[2])) return reply.header('Content-Length', size).send(createReadStream(file))
+		const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]))
+		const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1
+		if (start > end) return reply.code(416).header('Content-Range', `bytes */${size}`).send()
+		return reply.code(206).header('Content-Range', `bytes ${start}-${end}/${size}`).header('Content-Length', end - start + 1).send(createReadStream(file, { start, end }))
+	}
 	app.get('/api/assets/:id', async (req, reply) => {
-		const file = await assets.open(param(req, 'id'))
-		return sendFile(reply, file.type).header('Content-Length', file.size).header('Cache-Control', 'private, max-age=31536000, immutable').send(file.stream)
+		const file = await assets.find(param(req, 'id'))
+		// Videos that agents attached earlier were saved without their type.
+		const name = file.type === 'application/octet-stream' ? one<{ name: string }>(db, 'SELECT name FROM files WHERE id = ?', param(req, 'id'))?.name : null
+		sendFile(reply, name ? typeOf(name) : file.type).header('Cache-Control', 'private, max-age=31536000, immutable')
+		return sendParts(req, reply, file.path, file.size)
 	})
 
 	// --- comment threads
@@ -242,6 +255,17 @@ export async function buildApp(config: Config) {
 		boards.check(req.login.member, thread.board_id)
 		runs.stopThread(thread.id)
 		return { ok: true }
+	})
+	app.get('/api/threads/:threadId/branches', async (req) => {
+		const thread = threads.row(param(req, 'threadId'))
+		boards.check(req.login.member, thread.board_id)
+		return { branches: await runs.branches(req.login.member, thread.id) }
+	})
+	app.post('/api/threads/:threadId/merge', async (req) => {
+		const thread = threads.row(param(req, 'threadId'))
+		boards.check(req.login.member, thread.board_id)
+		const { into, commit } = parse(MergeRequest, req.body)
+		return runs.merge(req.login.member, thread.id, into, commit ?? null)
 	})
 	app.post('/api/runs/:id', async (req) => {
 		const { action } = parse(RunAction, req.body)
@@ -316,15 +340,7 @@ export async function buildApp(config: Config) {
 		const type = { '.png': 'png', '.gif': 'gif', '.webp': 'webp', '.svg': 'svg+xml' }[kind] ?? 'jpeg'
 		sendFile(reply, video ?? `image/${type}`).header('Cache-Control', 'no-cache')
 		if (!video) return reply.send(await readFile(file))
-		// Players ask for parts, to start quickly and to jump.
-		const { size } = await stat(file)
-		reply.header('Accept-Ranges', 'bytes')
-		const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '')
-		if (!range || (!range[1] && !range[2])) return reply.header('Content-Length', size).send(createReadStream(file))
-		const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]))
-		const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1
-		if (start > end) return reply.code(416).header('Content-Range', `bytes */${size}`).send()
-		return reply.code(206).header('Content-Range', `bytes ${start}-${end}/${size}`).header('Content-Length', end - start + 1).send(createReadStream(file, { start, end }))
+		return sendParts(req, reply, file, (await stat(file)).size)
 	})
 
 	// --- agents, as people see them
@@ -368,7 +384,12 @@ export async function buildApp(config: Config) {
 	})
 	app.post('/agent/found-sessions', async (req) => {
 		const body = parse(FoundSessionsRequest, req.body)
-		agents.foundSessions(req.agentServer, body.requestId, body.sessions, body.error)
+		agents.answered(req.agentServer, body.requestId, body.sessions, body.error)
+		return { ok: true }
+	})
+	app.post('/agent/answers', async (req) => {
+		const body = parse(AnswerRequest, req.body)
+		agents.answered(req.agentServer, body.requestId, body.branches ?? body.merged, body.error)
 		return { ok: true }
 	})
 	app.post('/agent/runs/:id/beat', async (req) => {
@@ -379,7 +400,7 @@ export async function buildApp(config: Config) {
 		const { callId, args } = parse(ToolCallRequest, req.body)
 		return tools.call(req.agentServer, param(req, 'id'), param(req, 'name'), callId, args)
 	})
-	app.post('/agent/runs/:id/files', { bodyLimit: ASSET_MAX_BYTES }, async (req) => {
+	app.post('/agent/runs/:id/files', { bodyLimit: AGENT_FILE_MAX_BYTES }, async (req) => {
 		const run = runs.active(req.agentServer, param(req, 'id'))
 		if (!runs.toolsFor(run).includes('attach_file')) throw new HttpError(403, 'This turn may not attach files.')
 		const name = String((req.query as { name?: string }).name ?? 'file').replace(/[^\p{L}\p{N}_. -]/gu, '_').slice(0, 100)
@@ -404,6 +425,13 @@ export async function buildApp(config: Config) {
 	})
 	app.post('/agent/jobs/:id', async (req) => runs.updateJob(req.agentServer, param(req, 'id'), parse(JobUpdate, req.body)))
 
+	// Open pages compare this with the script they run, to offer a reload after a new build.
+	const index = config.webDir && join(config.webDir, 'index.html')
+	app.get('/api/build', async () => ({ script: index && existsSync(index) ? (/<script[^>]* src="([^"]+)"/.exec(await readFile(index, 'utf8'))?.[1] ?? null) : null }))
+	if (index) {
+		watchFile(index, { interval: 1000, persistent: false }, () => boards.send({ type: 'build' }))
+		app.addHook('onClose', async () => unwatchFile(index))
+	}
 	if (config.webDir && existsSync(config.webDir)) await app.register(fastifyStatic, { root: config.webDir })
 
 	app.addHook('preClose', async () => runs.close())

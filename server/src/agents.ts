@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import {
-	type AddSessionRequest, type AgentServerView, type Cli, type ClaimRequest, type FoundSession, type Level, lowerLevel, type Member,
-	type SessionView, type UpdateSessionRequest,
+	AGENT_PROTOCOL, type AddSessionRequest, type AgentServerView, type Cli, type ClaimRequest, type FoundSession, type Level, lowerLevel, type Member,
+	type Question, type SessionView, type UpdateSessionRequest,
 } from '@ai-board/shared'
 import type { z } from 'zod'
 import { COLORS, hashToken, newToken } from './accounts.ts'
@@ -36,7 +36,7 @@ export interface SessionRow {
 	paused: number
 	origin: 'new' | 'existing' | 'copy'
 }
-type Info = Partial<Pick<z.infer<typeof ClaimRequest>, 'version' | 'problem' | 'workspaces'>>
+type Info = Partial<Pick<z.infer<typeof ClaimRequest>, 'protocol' | 'version' | 'problem' | 'workspaces'>>
 
 const SESSIONS = `SELECT sessions.*, members.name, members.color, owner.name AS owner_name, agent_servers.cli
 	FROM sessions JOIN members ON members.id = sessions.id JOIN members AS owner ON owner.id = sessions.owner_id
@@ -47,8 +47,9 @@ export class Agents {
 	private readonly db: Db
 	private readonly onChange: () => void
 	private readonly lastSeen = new Map<string, number>()
-	private readonly searches = new Map<string, { serverId: string; resolve(found: FoundSession[]): void; reject(e: Error): void }>()
-	private readonly pendingSearches: { serverId: string; requestId: string; query: string }[] = []
+	/** Questions that agent servers have not answered yet, and those they have not even picked up. */
+	private readonly asked = new Map<string, { serverId: string; resolve(answer: unknown): void; reject(e: Error): void }>()
+	private readonly questions: { serverId: string; question: Question & { requestId: string } }[] = []
 
 	constructor(db: Db, onChange: () => void) {
 		this.db = db
@@ -83,7 +84,7 @@ export class Agents {
 	seen(id: string, info?: Info) {
 		const wasOnline = this.isOnline(id)
 		this.lastSeen.set(id, Date.now())
-		const text = info && JSON.stringify({ version: info.version, problem: info.problem, workspaces: info.workspaces })
+		const text = info && JSON.stringify({ protocol: info.protocol, version: info.version, problem: info.problem, workspaces: info.workspaces })
 		const changed = text !== undefined && exec(this.db, 'UPDATE agent_servers SET info = ? WHERE id = ? AND info <> ?', text, id, text) > 0
 		if (changed || !wasOnline) this.onChange()
 	}
@@ -92,7 +93,7 @@ export class Agents {
 	servers(): AgentServerView[] {
 		return all<ServerRow>(this.db, "SELECT * FROM agent_servers WHERE token_hash NOT LIKE 'removed:%' ORDER BY created_at").map((s) => {
 			const info = JSON.parse(s.info) as Info
-			return { id: s.id, name: s.name, cli: s.cli, ownerId: s.owner_id, online: this.isOnline(s.id), version: info.version ?? null, problem: info.problem ?? null, workspaces: info.workspaces ?? [] }
+			return { id: s.id, name: s.name, cli: s.cli, ownerId: s.owner_id, online: this.isOnline(s.id), version: info.version ?? null, problem: info.problem ?? null, outdated: (info.protocol ?? 1) < AGENT_PROTOCOL, workspaces: info.workspaces ?? [] }
 		})
 	}
 
@@ -104,31 +105,45 @@ export class Agents {
 	}
 
 	/** Asks the machine for sessions that were started outside the board. Only its owner may look. */
-	findSessions(member: Member, serverId: string, query: string): Promise<FoundSession[]> {
-		this.ownServer(member, serverId)
-		if (!this.isOnline(serverId)) throw new HttpError(409, 'That agent server is offline. Start it first.')
-		return new Promise((resolve, reject) => {
+	async findSessions(member: Member, serverId: string, query: string): Promise<FoundSession[]> {
+		const found = await this.ask<FoundSession[]>(member, serverId, { type: 'find-sessions', query })
+		const known = new Set(all<{ id: string }>(this.db, 'SELECT cli_session_id AS id FROM sessions WHERE removed = 0 AND cli_session_id IS NOT NULL').map((s) => s.id))
+		return found.filter((s) => !known.has(s.id))
+	}
+
+	/** Asks an agent server something for its owner, and waits for the answer. The caller wakes the agent server. */
+	async ask<T>(member: Member, serverId: string, question: Question): Promise<T> {
+		const server = this.ownServer(member, serverId)
+		if (!this.isOnline(serverId)) throw new HttpError(409, `The agent server ${server.name} is offline. Start it first.`)
+		if (question.type !== 'find-sessions' && ((JSON.parse(server.info) as Info).protocol ?? 1) < AGENT_PROTOCOL) {
+			throw new HttpError(409, `The agent server ${server.name} runs an older version that cannot do this. Restart it with pnpm agent start.`)
+		}
+		return new Promise<T>((resolve, reject) => {
 			const requestId = randomUUID()
-			const timer = setTimeout(() => finish(() => reject(new HttpError(504, 'The agent server did not answer in time.'))), 40_000)
 			const finish = (then: () => void) => {
 				clearTimeout(timer)
-				this.searches.delete(requestId)
+				this.asked.delete(requestId)
 				then()
 			}
-			this.searches.set(requestId, { serverId, resolve: (f) => finish(() => resolve(f)), reject: (e) => finish(() => reject(e)) })
-			this.pendingSearches.push({ serverId, requestId, query })
+			const timer = setTimeout(() => finish(() => {
+				// Not to be done later, when nobody waits for it any more.
+				const i = this.questions.findIndex((q) => q.question.requestId === requestId)
+				if (i >= 0) this.questions.splice(i, 1)
+				reject(new HttpError(504, 'The agent server did not answer in time.'))
+			}), 40_000)
+			this.asked.set(requestId, { serverId, resolve: (answer) => finish(() => resolve(answer as T)), reject: (e) => finish(() => reject(e)) })
+			this.questions.push({ serverId, question: { ...question, requestId } })
 		})
 	}
-	takeSearch(serverId: string) {
-		const i = this.pendingSearches.findIndex((s) => s.serverId === serverId)
-		return i < 0 ? null : this.pendingSearches.splice(i, 1)[0]!
+	takeQuestion(serverId: string) {
+		const i = this.questions.findIndex((q) => q.serverId === serverId)
+		return i < 0 ? null : this.questions.splice(i, 1)[0]!.question
 	}
-	foundSessions(serverId: string, requestId: string, sessions: FoundSession[], error?: string | null) {
-		const search = this.searches.get(requestId)
-		if (!search || search.serverId !== serverId) return
-		if (error) return search.reject(new HttpError(502, error))
-		const known = new Set(all<{ id: string }>(this.db, 'SELECT cli_session_id AS id FROM sessions WHERE removed = 0 AND cli_session_id IS NOT NULL').map((s) => s.id))
-		search.resolve(sessions.filter((s) => !known.has(s.id)))
+	answered(serverId: string, requestId: string, answer: unknown, error?: string | null) {
+		const asked = this.asked.get(requestId)
+		if (!asked || asked.serverId !== serverId) return
+		if (error) asked.reject(new HttpError(409, error))
+		else asked.resolve(answer)
 	}
 
 	// --- sessions

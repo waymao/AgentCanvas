@@ -2,6 +2,7 @@
 node_modules/
 .pnpm-store/
 dist/
+dist.next/
 *.tsbuildinfo
 
 # Your boards, accounts, comments and pages

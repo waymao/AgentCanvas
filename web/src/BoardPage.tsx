@@ -137,6 +137,7 @@ export function BoardPage({ me, board, refreshBoards, onSignedOut }: Props) {
 	const [panel, setPanel] = useState<Panel>({ at: 'closed' })
 	const [editor, setEditor] = useState<Editor | null>(null)
 	const [problem, setProblem] = useState<string | null>(null)
+	const [newBuild, checkBuild] = useNewBuild()
 	const users = useUsers(me)
 	const store = useSync({
 		uri: `${location.origin.replace(/^http/, 'ws')}/api/boards/${board.id}/sync`,
@@ -151,6 +152,7 @@ export function BoardPage({ me, board, refreshBoards, onSignedOut }: Props) {
 		},
 		onCustomMessageReceived: (message: BoardMessage) => {
 			threads.receive(message)
+			if (message.type === 'build') return void checkBuild()
 			if (message.type === 'boards') return void refreshBoards().catch(() => {})
 			if (message.type !== 'thread') agents.refreshSoon()
 			if (message.type === 'page') setPageVersion((v) => v + 1)
@@ -178,7 +180,7 @@ export function BoardPage({ me, board, refreshBoards, onSignedOut }: Props) {
 	// Live updates are missed while disconnected, so load everything again on each connection.
 	const connection = store.status === 'synced-remote' ? store.connectionStatus : store.status
 	const refreshAll = async () => {
-		await Promise.all([threads.refresh(), agents.refresh(), refreshBoards()])
+		await Promise.all([threads.refresh(), agents.refresh(), refreshBoards(), checkBuild()])
 		setPageVersion((v) => v + 1)
 	}
 	const refresh = useRef(refreshAll)
@@ -241,10 +243,23 @@ export function BoardPage({ me, board, refreshBoards, onSignedOut }: Props) {
 				</main>
 				{page && <PagePane key={page} path={page} />}
 				{panel.at !== 'closed' && editor && <ThreadPanel editor={editor} problem={problem} onRetry={load} />}
+				{newBuild && <p className="new-build" role="status">The board was updated. <button className="primary" onClick={() => location.reload()}>Reload</button></p>}
 				{agentsOpen && <AgentsDialog onClose={() => setAgentsOpen(false)} />}
 			</div>
 		</Context.Provider>
 	)
+}
+
+/** Whether the server has a newer web app than the one running here. The person decides when to reload. */
+function useNewBuild() {
+	const [isNew, setNew] = useState(false)
+	const check = useCallback(async () => {
+		const mine = document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.src
+		if (import.meta.env.DEV || !mine) return
+		const script = await api.build().catch(() => null)
+		if (script) setNew(new URL(script, location.href).href !== mine)
+	}, [])
+	return [isNew, check] as const
 }
 
 /** Tells tldraw who is drawing, and looks up other members for cursors and note labels. */

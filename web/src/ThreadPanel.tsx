@@ -8,6 +8,7 @@ import { Composer } from './Composer.tsx'
 import { DebateForm } from './DebateForm.tsx'
 import { itemsOf } from './items.ts'
 import { Markdown } from './Markdown.tsx'
+import { Files } from './Media.tsx'
 import { NewPage } from './PagePane.tsx'
 import { Resizer } from './Resizer.tsx'
 import { useAction } from './useAction.ts'
@@ -159,7 +160,7 @@ function OpenThread({ editor, thread: t }: { editor: Editor; thread: Thread }) {
 				{t.debate && <DebateCard debate={t.debate} />}
 				{entries.map((e) => <div key={e.key}>{e.node}</div>)}
 				{suggestions.map((s) => <SuggestionCard key={s.id} suggestion={s} />)}
-				{t.diff && <DiffCard diff={t.diff} />}
+				{t.diff && <DiffCard threadId={t.id} diff={t.diff} />}
 				{active.map((r) => <RunCard key={r.id} run={r} />)}
 				<div ref={end} />
 			</div>
@@ -196,13 +197,7 @@ function CommentView({ comment: c, children }: { comment: Comment; children?: Re
 		<article className={c.kind === 'question' ? 'question' : undefined}>
 			<Byline comment={c} />
 			<Markdown text={c.body} />
-			{c.files.length > 0 && (
-				<div className="files">
-					{c.files.map((f) => f.type.startsWith('image/')
-						? <a key={f.id} href={`/api/assets/${f.id}`} target="_blank" rel="noreferrer"><img src={`/api/assets/${f.id}`} alt={f.name} loading="lazy" /></a>
-						: <a key={f.id} href={`/api/assets/${f.id}`} download={f.name}>📎 {f.name}</a>)}
-				</div>
-			)}
+			{c.files.length > 0 && <Files files={c.files} />}
 			{children}
 		</article>
 	)

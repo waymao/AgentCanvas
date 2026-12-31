@@ -18,6 +18,9 @@ export const gitIdentity = (agent: string) => {
 /** The Node installation that runs this program. CLIs and the tool bridge use the same one. */
 export const NODE_DIR = resolve(dirname(realpathSync(process.execPath)), '..')
 
+/** Python versions installed by uv. The environments in projects only link to them. */
+const UV_PYTHON = resolve(HOME, '.local/share/uv/python')
+
 interface Options {
 	mounts: Mount[]
 	/** Empty folders to create, so a session can start in the folder it remembers. */
@@ -40,7 +43,7 @@ export function sandboxed(command: string[], o: Options): string[] {
 		'--ro-bind', '/usr', '/usr', '--ro-bind', '/etc', '/etc',
 		'--symlink', 'usr/bin', '/bin', '--symlink', 'usr/sbin', '/sbin', '--symlink', 'usr/lib', '/lib', '--symlink', 'usr/lib64', '/lib64',
 		'--ro-bind-try', '/run/systemd/resolve', '/run/systemd/resolve',
-		'--tmpfs', HOME, '--ro-bind', NODE_DIR, NODE_DIR,
+		'--tmpfs', HOME, '--ro-bind', NODE_DIR, NODE_DIR, '--ro-bind-try', UV_PYTHON, UV_PYTHON,
 	]
 	if (o.gpu) {
 		args.push('--ro-bind', '/sys', '/sys')

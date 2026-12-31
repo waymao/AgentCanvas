@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
 import ReactMarkdown from 'react-markdown'
@@ -7,6 +8,7 @@ import remarkMath from 'remark-math'
 import { visit } from 'unist-util-visit'
 import { pictureUrl } from './api.ts'
 import { useBoard } from './BoardPage.tsx'
+import { Preview } from './Media.tsx'
 
 /** "$5 and $10" is about money and "$HOME/$USER" is code. A formula has no space just inside its dollar signs, and no letter right after it. */
 const money = () => (tree: any) => {
@@ -37,6 +39,7 @@ export function resolve(link: string, page: string | null) {
 /** Markdown written by people or agents. Raw HTML in it is shown as text. */
 export function Markdown({ text, page = null }: { text: string; page?: string | null }) {
 	const { board, openPage } = useBoard()
+	const [shown, setShown] = useState<{ name: string; url: string } | null>(null)
 	return (
 		<div className="markdown">
 			<ReactMarkdown
@@ -61,12 +64,14 @@ export function Markdown({ text, page = null }: { text: string; page?: string | 
 						const url = typeof src === 'string' ? src : ''
 						if (!url || isOutside(url)) return url ? <a href={url} target="_blank" rel="noopener noreferrer">🖼 {alt || url}</a> : null
 						if (isVideo(url)) return <video src={pictureUrl(board.id, resolve(url, page))} aria-label={alt || 'Video'} controls preload="metadata" />
-						return <img src={pictureUrl(board.id, resolve(url, page))} alt={alt} loading="lazy" />
+						const at = pictureUrl(board.id, resolve(url, page))
+						return <img className="zoom" src={at} alt={alt} loading="lazy" onClick={() => setShown({ name: alt || url.split('/').at(-1)!, url: at })} />
 					},
 				}}
 			>
 				{text}
 			</ReactMarkdown>
+			{shown && <Preview media={[{ ...shown, video: false }]} onClose={() => setShown(null)} />}
 		</div>
 	)
 }

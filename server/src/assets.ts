@@ -9,7 +9,10 @@ const MEDIA = new Set([
 ])
 const BY_EXTENSION: Record<string, string> = {
 	'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml',
+	'.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime',
 }
+
+export const typeOf = (name: string) => BY_EXTENSION[extname(name).toLowerCase()] ?? 'application/octet-stream'
 
 /** Pictures, videos and files that agents attach, stored under random ids. */
 export class Assets {
@@ -23,9 +26,9 @@ export class Assets {
 		return this.save(type, data)
 	}
 
-	/** Any kind of file. Everything except pictures is only ever offered as a download. */
+	/** Any kind of file. Everything except pictures and videos is only ever offered as a download. */
 	async saveFile(name: string, data: Buffer) {
-		const type = BY_EXTENSION[extname(name).toLowerCase()] ?? 'application/octet-stream'
+		const type = typeOf(name)
 		return { id: await this.save(type, data), type, ...imageSize(data) }
 	}
 

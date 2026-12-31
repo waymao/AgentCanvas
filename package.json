@@ -10,6 +10,7 @@
     "dev": "pnpm --parallel --filter ./server --filter ./web dev",
     "build": "pnpm --filter ./web build",
     "start": "pnpm build && pnpm --filter ./server start",
+    "start:watch": "node scripts/watch.mjs",
     "typecheck": "pnpm -r --parallel typecheck",
     "test": "pnpm --parallel --filter ./server --filter ./agent test",
     "test:e2e": "playwright test",

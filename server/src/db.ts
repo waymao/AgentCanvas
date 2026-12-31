@@ -280,6 +280,12 @@ export function openDb(dataDir: string): Db {
 	const db = new DatabaseSync(join(dataDir, 'board.db'))
 	db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;')
 	const { user_version } = db.prepare('PRAGMA user_version').get() as { user_version: number }
+	if (user_version > 0 && user_version < MIGRATIONS.length) {
+		// An upgrade cannot be undone, so the version before it is kept.
+		const dir = join(dataDir, 'backups')
+		mkdirSync(dir, { recursive: true, mode: 0o700 })
+		db.prepare('VACUUM INTO ?').run(join(dir, `board-v${user_version}-${new Date().toISOString().replace(/[:.]/g, '-')}.db`))
+	}
 	for (let v = user_version; v < MIGRATIONS.length; v++) {
 		transaction(db, () => {
 			db.exec(MIGRATIONS[v]!)

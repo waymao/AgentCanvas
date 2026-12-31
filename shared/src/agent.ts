@@ -38,9 +38,19 @@ export interface AgentJob {
 	hours: number
 }
 
-export type Work = { type: 'run'; run: AgentRun } | { type: 'find-sessions'; requestId: string; query: string }
+/** Raise this when agent servers have to be restarted to work well with the board. */
+export const AGENT_PROTOCOL = 2
+
+/** What the board wants to know from an agent server, on behalf of its owner. */
+export type Question =
+	| { type: 'find-sessions'; query: string }
+	| { type: 'branches'; workspace: string; branch: string }
+	| { type: 'merge'; workspace: string; branch: string; commit: string | null; into: string }
+export type Work = { type: 'run'; run: AgentRun } | (Question & { requestId: string })
 
 export const ClaimRequest = z.object({
+	/** Agent servers from before this was sent count as 1. */
+	protocol: z.number().int().default(1),
 	version: z.string().max(200),
 	problem: z.string().max(2000).nullable(),
 	workspaces: z
@@ -68,6 +78,7 @@ export const Diff = z.object({
 	workspace: z.string().max(200),
 	stat: z.string().max(20_000),
 	patch: z.string().max(300_000),
+	commit: z.string().max(100).nullish(),
 })
 
 export const CompleteRequest = z.object({
@@ -93,6 +104,14 @@ export const FoundSessionsRequest = z.object({
 			}) satisfies z.ZodType<FoundSession>
 		)
 		.max(200),
+})
+
+/** The answer to a question about a repository. */
+export const AnswerRequest = z.object({
+	requestId: z.string(),
+	error: z.string().max(2000).nullish(),
+	branches: z.array(z.object({ name: z.string().max(250), current: z.boolean(), merged: z.boolean() })).max(200).optional(),
+	merged: z.object({ into: z.string().max(250), commit: z.string().max(100) }).optional(),
 })
 
 export const ToolCallRequest = z.object({ callId: z.string().min(1).max(100), args: z.unknown() })

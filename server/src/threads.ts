@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type {
-	Attachment, Comment, DebateView, JobView, Member, RunView, SuggestionView, Thread, ThreadStatus,
+	Attachment, Comment, DebateView, DiffView, JobView, Member, MergeResult, RunView, SuggestionView, Thread, ThreadStatus,
 } from '@ai-board/shared'
 import { HANDOFFS } from '@ai-board/shared'
 import { all, type Db, exec, logEvent, one, transaction } from './db.ts'
@@ -34,6 +34,8 @@ interface CommentRow {
 	color: string
 	member_kind: Member['kind']
 }
+
+type SavedDiff = DiffView & { serverId?: string }
 
 export interface NewComment {
 	authorId: string
@@ -118,6 +120,36 @@ export class Threads {
 		this.touch(threadId, member.id, 'folder.unshared')
 	}
 
+	/** What agents committed in a thread, and whose agent server has the repository. */
+	diff(threadId: string): SavedDiff | null {
+		const { diff } = this.row(threadId)
+		if (!diff) return null
+		const saved = JSON.parse(diff) as SavedDiff
+		// Threads from before this was saved with the changes.
+		saved.serverId ??= one<{ id: string }>(this.db, `SELECT server_id AS id FROM runs JOIN sessions ON sessions.id = session_id
+			WHERE thread_id = ? AND runs.level = 'work' AND sessions.workspace = ? ORDER BY runs.rowid DESC LIMIT 1`, threadId, saved.workspace)?.id
+		saved.ownerId = one<{ id: string }>(this.db, 'SELECT owner_id AS id FROM agent_servers WHERE id = ?', saved.serverId ?? null)?.id ?? null
+		return saved
+	}
+	private diffView(threadId: string): DiffView | null {
+		const saved = this.diff(threadId)
+		if (!saved) return null
+		const { serverId: _, ...view } = saved
+		return view
+	}
+	setDiff(threadId: string, serverId: string, diff: Omit<DiffView, 'ownerId' | 'merged'>) {
+		const before = this.diff(threadId)
+		const same = before?.commit && before.commit === diff.commit
+		exec(this.db, 'UPDATE threads SET diff = ? WHERE id = ?', JSON.stringify({ ...diff, serverId, merged: same ? before.merged : [] }), threadId)
+	}
+	setMerged(threadId: string, member: Member, { into, commit }: MergeResult) {
+		const diff = this.diff(threadId)
+		if (!diff) return
+		const merged = [...(diff.merged ?? []).filter((m) => m.into !== into), { into, commit, by: member.name, at: Date.now() }]
+		exec(this.db, 'UPDATE threads SET diff = ? WHERE id = ?', JSON.stringify({ ...diff, merged }), threadId)
+		this.touch(threadId, member.id, 'thread.merged')
+	}
+
 	/** Marks the thread as changed, so every client takes the new copy. */
 	touch(id: string, memberId: string | null, event: string) {
 		exec(this.db, 'UPDATE threads SET rev = ? WHERE id = ?', logEvent(this.db, memberId, event, id), id)
@@ -148,7 +180,7 @@ export class Threads {
 			id: r.id, number: r.number, boardId: r.board_id, pageId: r.page_id, shapeIds: JSON.parse(r.shape_ids) as string[],
 			pagePath: r.page_path, quote: r.quote, resolved: r.resolved === 1, status: statusOf(comments, runs, jobs, debate),
 			sessionId: r.session_id, handoffs: r.handoffs, shares: this.shares(r.id), createdAt: r.created_at, rev: r.rev,
-			comments, runs, jobs, debate, suggestions: this.suggestions(r.id), diff: r.diff ? JSON.parse(r.diff) : null,
+			comments, runs, jobs, debate, suggestions: this.suggestions(r.id), diff: this.diffView(r.id),
 		}
 	}
 
