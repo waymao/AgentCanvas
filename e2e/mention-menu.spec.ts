@@ -42,7 +42,7 @@ test('typing @ in a new comment shows every agent', async ({ browser }, info) =>
 	})
 	expect(caret).toEqual(['Ask @codex-conceptual about it', 'Ask @codex-conceptual '.length])
 	await ana.getByRole('textbox', { name: 'Comment' }).fill('Hello')
-	await ana.getByRole('button', { name: 'Send' }).click()
+	await ana.getByRole('button', { name: 'Send', exact: true }).click()
 	await expect(ana.getByRole('textbox', { name: 'Reply' })).toBeVisible()
 	await expect(limit).toHaveValue('3')
 	await limit.selectOption('0')

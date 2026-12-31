@@ -47,10 +47,10 @@ export class Monitors {
 		let until = now + a.days * DAY
 		// Only a request by a person can make it last longer.
 		if (before && run.kind === 'check') until = Math.min(until, before.until)
-		exec(this.db, `INSERT INTO monitors (thread_id, session_id, minutes, note, requested_by, level, suggest_only, next_at, until) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		exec(this.db, `INSERT INTO monitors (thread_id, session_id, minutes, note, requested_by, level, suggest_only, next_at, until, set_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT DO UPDATE SET minutes = excluded.minutes, note = excluded.note, requested_by = excluded.requested_by, level = excluded.level,
-				suggest_only = excluded.suggest_only, next_at = excluded.next_at, until = excluded.until`,
-			run.thread_id, run.session_id, a.every_minutes, a.note, run.requested_by, run.level, run.suggest_only, now + a.every_minutes * MINUTE, until)
+				suggest_only = excluded.suggest_only, next_at = excluded.next_at, until = excluded.until, set_at = excluded.set_at`,
+			run.thread_id, run.session_id, a.every_minutes, a.note, run.requested_by, run.level, run.suggest_only, now + a.every_minutes * MINUTE, until, now)
 		return new Date(until)
 	}
 

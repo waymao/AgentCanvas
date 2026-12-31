@@ -283,7 +283,7 @@ export class Mcp {
 		}
 	}
 	private thread(b: Board, number: number) {
-		const row = one<{ id: string }>(this.db, 'SELECT id FROM threads WHERE board_id = ? AND number = ?', b.id, number)
+		const row = one<{ id: string }>(this.db, 'SELECT id FROM threads WHERE board_id = ? AND number = ? AND rewound_from IS NULL', b.id, number)
 		if (!row) throw new ToolError(`There is no thread #${number} on this board.`)
 		return row.id
 	}

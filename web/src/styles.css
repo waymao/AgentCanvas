@@ -152,6 +152,12 @@ pre code { background: none; padding: 0; }
 .mention-menu li[aria-selected='true'], .mention-menu li:hover { background: var(--wash); }
 .handoffs { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 16px 12px; }
 .handoffs select { width: auto; }
+.resend { margin-left: auto; font-size: 12px; padding: 2px 4px; }
+.rewind { margin: 8px 0; border: 1px solid var(--line); border-radius: 8px; }
+.rewind .composer { border-top: 0; padding: 10px; }
+.rewind > .stack { padding: 0 10px 10px; font-size: 13px; }
+.rewind > .stack p { margin: 0; }
+.rewind > .stack .quiet { align-self: flex-start; }
 .included { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 16px 10px; font-size: 13px; }
 .included .agent { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 2px 8px; border: 1px solid var(--line); border-radius: 12px; overflow-wrap: anywhere; }
 .included .agent button { border: 0; background: none; padding: 2px; margin-right: -4px; color: inherit; cursor: pointer; }

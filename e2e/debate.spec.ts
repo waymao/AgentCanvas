@@ -18,7 +18,7 @@ test('three agents debate, hear a comment from a person, and finish with a summa
 
 	await expect(ana.getByText('My opening view after 0 others.')).toHaveCount(3)
 	await ana.getByLabel('Reply').fill('What about cost? PINEAPPLE')
-	await ana.getByRole('button', { name: 'Send' }).click()
+	await ana.getByRole('button', { name: 'Send', exact: true }).click()
 	await expect(ana.getByText(/My 2 view after 3 others. I heard PINEAPPLE/)).toHaveCount(3)
 	await ana.screenshot({ path: info.outputPath('debate.png') })
 	await expect(ana.getByText(/My final view/)).toHaveCount(3)

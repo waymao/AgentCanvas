@@ -131,6 +131,11 @@ function OpenThread({ editor, thread: t }: { editor: Editor; thread: Thread }) {
 	const { me, board, threads, agents } = useBoard()
 	const { error, run } = useAction()
 	const end = useRef<HTMLDivElement>(null)
+	const [rewinding, setRewinding] = useState<string | null>(null)
+	const [notice, setNotice] = useState<string | null>(null)
+	const lastDebate = t.debate ? Math.max(0, ...t.runs.filter((r) => r.kind === 'debate').map((r) => r.createdAt)) : 0
+	const debating = t.debate?.state === 'running' || t.debate?.state === 'paused'
+	const mayRewind = (c: Comment) => c.author.id === me.id && c.kind === 'comment' && !debating && c.createdAt > lastDebate
 	const active = t.runs.filter((r) => ['approval', 'queued', 'running'].includes(r.state))
 	useEffect(() => {
 		// No implicit return: newer browsers return a promise here, which React would take for a cleanup.
@@ -143,7 +148,7 @@ function OpenThread({ editor, thread: t }: { editor: Editor; thread: Thread }) {
 	const entries: { at: number; key: string; node: ReactNode }[] = [
 		...t.comments.map((c) => {
 			const turn = t.runs.find((r) => r.id === c.runId)
-			return { at: c.createdAt, key: c.id, node: <CommentView comment={c}>{turn && last(turn.id) === c.id && <ChangesBar run={turn} />}</CommentView> }
+			return { at: c.createdAt, key: c.id, node: c.id === rewinding ? <Rewind thread={t} comment={c} onClose={() => setRewinding(null)} onDone={setNotice} /> : <CommentView comment={c} onRewind={mayRewind(c) ? () => { setNotice(null); setRewinding(c.id) } : undefined}>{turn && last(turn.id) === c.id && <ChangesBar run={turn} />}</CommentView> }
 		}),
 		...t.runs.filter((r) => !active.includes(r) && !last(r.id) && r.state !== 'done' && (r.kind !== 'check' || r === lastCheck)).map((r) => ({ at: r.endedAt ?? r.createdAt, key: r.id, node: <><RunCard run={r} /><ChangesBar run={r} /></> })),
 		...t.jobs.map((j) => ({ at: j.createdAt, key: j.id, node: <JobCard job={j} /> })),
@@ -176,6 +181,7 @@ function OpenThread({ editor, thread: t }: { editor: Editor; thread: Thread }) {
 				{t.diff && <DiffCard threadId={t.id} diff={t.diff} />}
 				{t.monitors.map((m) => <MonitorCard key={m.sessionId} threadId={t.id} monitor={m} />)}
 				{active.map((r) => <RunCard key={r.id} run={r} />)}
+				{notice && <p className="muted system" role="status">{notice}</p>}
 				<div ref={end} />
 			</div>
 			<Composer
@@ -252,11 +258,48 @@ function Handoffs({ value, onChange }: { value: number; onChange(turns: number):
 	)
 }
 
-function CommentView({ comment: c, children }: { comment: Comment; children?: ReactNode }) {
+/** Changes one of your comments and sends it again. What came after it goes away. */
+function Rewind({ thread: t, comment: c, onClose, onDone }: { thread: Thread; comment: Comment; onClose(): void; onDone(notice: string | null): void }) {
+	const { threads } = useBoard()
+	const [undo, setUndo] = useState(true)
+	const removed = t.comments.slice(t.comments.findIndex((x) => x.id === c.id) + 1).filter((x) => x.kind !== 'system')
+	const others = [...new Set(removed.filter((x) => x.author.kind === 'person' && x.author.id !== c.author.id).map((x) => x.author.name))]
+	const turns = t.runs.filter((r) => r.createdAt >= c.createdAt)
+	const changed = turns.some((r) => (r.changed.items.length || r.changed.pages.length) && r.review !== 'undone')
+	const code = turns.some((r) => r.level === 'work')
+	return (
+		<section className="rewind" aria-label="Edit and resend">
+			<Composer
+				draftKey={`rewind:${c.id}`}
+				label="Edit your comment"
+				initial={c.body}
+				initialSuggestOnly={turns.some((r) => r.kind === 'message' && !r.via && r.suggestOnly && r.createdAt - c.createdAt < 1000)}
+				sendLabel="Resend"
+				onSend={async (body, suggestOnly) => {
+					const skipped = await threads.rewind(t.id, { commentId: c.id, body, suggestOnly, undo })
+					onDone(skipped ? `${skipped} ${skipped === 1 ? 'change was' : 'changes were'} not undone, because somebody edited ${skipped === 1 ? 'it' : 'them'} since.` : null)
+					onClose()
+				}}
+				below={() => (
+					<div className="stack">
+						<p className="muted">
+							{removed.length ? `Removes ${removed.length === 1 ? 'the message' : `the ${removed.length} messages`} after this one${others.length ? `, also from ${others.join(' and ')}` : ''}, and stops what was started since.` : 'Stops what was started since.'}
+							{code && ' Files and commits stay as they are.'}
+						</p>
+						{changed && <label className="check"><input type="checkbox" checked={undo} onChange={(e) => setUndo(e.target.checked)} /> Also undo the changes agents made on the board and in pages</label>}
+						<button type="button" className="quiet" onClick={onClose}>Cancel</button>
+					</div>
+				)}
+			/>
+		</section>
+	)
+}
+
+function CommentView({ comment: c, onRewind, children }: { comment: Comment; onRewind?(): void; children?: ReactNode }) {
 	if (c.kind === 'system') return <p className="muted system">{c.author.kind === 'agent' && `@${c.author.name}: `}{c.body}{children}</p>
 	return (
 		<article className={c.kind === 'question' ? 'question' : undefined}>
-			<Byline comment={c} />
+			<Byline comment={c}>{onRewind && <button type="button" className="quiet resend" onClick={onRewind}>Edit and resend</button>}</Byline>
 			<Markdown text={c.body} />
 			{c.files.length > 0 && <Files files={c.files} />}
 			{children}
@@ -285,7 +328,7 @@ function Deleted({ editor, shapeIds }: { editor: Editor; shapeIds: string[] }) {
 	return gone ? <> · item deleted</> : null
 }
 
-function Byline({ comment: { author, createdAt, kind, runId } }: { comment: Comment }) {
+function Byline({ comment: { author, createdAt, kind, runId }, children }: { comment: Comment; children?: ReactNode }) {
 	const { inspect } = useBoard()
 	return (
 		<span className="byline">
@@ -294,6 +337,7 @@ function Byline({ comment: { author, createdAt, kind, runId } }: { comment: Comm
 			{author.kind === 'agent' && <span className="tag">AI</span>}
 			{kind === 'question' && <span className="tag ask">needs an answer</span>}
 			<time className="muted" dateTime={new Date(createdAt).toISOString()} title={new Date(createdAt).toLocaleString()}>{when(createdAt)}</time>
+			{children}
 		</span>
 	)
 }

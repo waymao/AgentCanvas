@@ -34,7 +34,7 @@ test('an item gets a Markdown page that people and agents edit', async ({ browse
 	await ana.getByRole('button', { name: 'Comment on selection' }).click()
 	await expect(ana.locator('q', { hasText: 'First we meazure.' }).first()).toBeVisible()
 	await ana.getByLabel('Comment', { exact: true }).fill('@editor fix\n!edit_page {"path":"paper-plan.md","edits":[{"old_text":"meazure","new_text":"measure"}]}\n!reply {"markdown":"Fixed."}')
-	await ana.getByRole('button', { name: 'Send' }).click()
+	await ana.getByRole('button', { name: 'Send', exact: true }).click()
 	await expect(ben.getByText('First we measure.')).toBeVisible()
 	await expect(said(ana, 'Fixed.')).toBeVisible()
 	await ana.screenshot({ path: info.outputPath('page.png') })

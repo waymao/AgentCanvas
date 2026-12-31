@@ -39,7 +39,7 @@ test('a main page with all boards, and a page for each board', async ({ browser 
 	await select(ana, 'On the paper board')
 	await ana.keyboard.press('c')
 	await ana.getByLabel('Comment', { exact: true }).fill('@helper go\n!add_items {"items":[{"type":"note","text":"Agent was here"}]}\n!reply {"markdown":"Added."}')
-	await ana.getByRole('button', { name: 'Send' }).click()
+	await ana.getByRole('button', { name: 'Send', exact: true }).click()
 	await expect(said(ana, 'Added.')).toBeVisible()
 	await expect(note(ana, 'Agent was here')).toBeVisible()
 

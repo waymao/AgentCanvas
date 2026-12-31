@@ -528,6 +528,94 @@ test('people choose which agents belong to a conversation', async () => {
 	expect((await ann.call('POST', '/api/boards/main/threads', { shapeIds: [note('B')], body: 'hi', agents: [bobs[0]] })).status).toBe(403)
 })
 
+test('a person rewinds a thread to one of their comments', async () => {
+	const { agent } = await Agent.connect(ann, 'w-one', 'two')
+	const bob = await Person.join('Bob')
+	const item = note('Start', 0, 0, ann.id)
+	const thread = await ann.ask([item], '@w-one first')
+	const bodies = async () => (await ann.thread(thread.id)).comments.map((c) => c.body)
+	const rewind = (who: Person, commentId: string, body: string, more: object = {}) => who.call('POST', `/api/boards/main/threads/${thread.id}/rewind`, { commentId, body, ...more })
+	const one = (await agent.claim())!
+	await agent.tool(one.id, 'reply', { markdown: 'Answer one' })
+	await agent.done(one.id)
+
+	// The second question changes an item twice, starts an experiment and monitoring, and asks another agent.
+	const asked = await ann.answer(thread.id, '@w-one second')
+	const target = asked.comments.at(-1)!.id
+	const two = (await agent.claim())!
+	expect(two.prompt).not.toContain('rewound')
+	await agent.tool(two.id, 'edit_items', { edits: [{ id: item, v: version(item), text: 'Changed' }] })
+	const { job } = await agent.tool(two.id, 'start_job', { title: 'Train', command: 'true' })
+	await agent.tool(two.id, 'monitor', { every_minutes: 10, note: 'the run' })
+	await agent.tool(two.id, 'write_page', { path: 'result.md', text: 'Old result' })
+	await agent.tool(two.id, 'reply', { markdown: '@two what do you think?' })
+	await agent.done(two.id)
+	await ann.answer(thread.id, '@w-one third')
+	await bob.answer(thread.id, 'I agree')
+	const busy = (await agent.claim())!
+	agent.jobs = [job!.id]
+	expect(text(item)).toBe('Changed')
+
+	expect((await rewind(bob, target, 'mine now')).status).toBe(403)
+	expect((await rewind(ann, asked.comments[1]!.id, 'not mine')).status).toBe(403)
+	expect((await rewind(ann, target, '@w-one better question')).body).toMatchObject({ skipped: 0 })
+	expect(await bodies()).toEqual(['@w-one first', 'Answer one', '@w-one better question'])
+	const after = await ann.thread(thread.id)
+	expect(after).toMatchObject({ number: thread.number, jobs: [], monitors: [], suggestions: [] })
+	expect(after.runs.map((r) => r.state)).toEqual(['done', 'queued'])
+	expect(text(item)).toBe('Start')
+	expect((await ann.ok('GET', '/api/boards/main/pages')).pages).toEqual([])
+	expect((await ann.ok('GET', '/api/boards/main/threads')).threads).toHaveLength(1)
+	expect((await ann.ok('GET', '/api/boards')).boards[0].openThreads).toBe(1)
+
+	// What was still going on is told to stop, and cannot come back into the thread.
+	expect((await agent.tool(busy.id, 'reply', { markdown: 'Too late' })).error).toBe(true)
+	const ended = { state: 'done', exitCode: 0, commit: null, log: 'ok', startedAt: 1, endedAt: 2 }
+	expect((await agent.post(`/jobs/${job!.id}`, { ...ended, state: 'running', endedAt: null })).body).toEqual({ stop: true })
+	await agent.post(`/jobs/${job!.id}`, ended)
+	agent.jobs = []
+	await agent.done(busy.id)
+
+	// The agent gets the whole thread as it is now, and is told that its memory is out of date. Once.
+	const again = (await agent.claim())!
+	expect(again.session.name).toBe(busy.session.name === 'two' ? 'w-one' : again.session.name)
+	expect(again.prompt).toContain('This thread was rewound')
+	expect(again.prompt).toContain('Answer one')
+	expect(again.prompt).toContain('better question')
+	expect(again.prompt).not.toMatch(/second|third|I agree/)
+	await agent.tool(again.id, 'reply', { markdown: 'Better answer' })
+	await agent.done(again.id)
+	expect(await agent.claim()).toBeNull()
+	await ann.answer(thread.id, '@w-one more')
+	const more = (await agent.claim())!
+	expect(more.prompt).not.toMatch(/rewound|better question/)
+	await agent.tool(more.id, 'edit_items', { edits: [{ id: item, v: version(item), text: 'Kept' }] })
+	await agent.done(more.id)
+
+	// Back to the very first comment, without undoing.
+	expect((await rewind(ann, after.comments[0]!.id, 'Just a remark', { undo: false })).status).toBe(200)
+	expect(await bodies()).toEqual(['Just a remark'])
+	expect(text(item)).toBe('Kept')
+	expect(await agent.claim()).toBeNull()
+	expect((await rewind(ann, after.comments[0]!.id, 'Again')).status).toBe(404)
+})
+
+test('a rewind leaves alone what somebody edited since, and debates', async () => {
+	const { agent, ids } = await Agent.connect(ann, 'one', 'two')
+	const item = note('Start', 0, 0, ann.id)
+	const thread = await ann.ask([item], '@one go')
+	const run = (await agent.claim())!
+	await agent.tool(run.id, 'edit_items', { edits: [{ id: item, v: version(item), text: 'By agent' }] })
+	await agent.done(run.id)
+	put({ ...shape(item)!, props: { ...shape(item)!.props, richText: toRichText('By a person') } } as TLShape)
+	const r = await ann.ok('POST', `/api/boards/main/threads/${thread.id}/rewind`, { commentId: thread.comments[0]!.id, body: 'x' })
+	expect(r.skipped).toBe(1)
+	expect(text(item)).toBe('By a person')
+
+	const { thread: debate } = await ann.ok('POST', '/api/boards/main/debates', { shapeIds: [item], question: 'Which?', sessionIds: ids })
+	expect((await ann.call('POST', `/api/boards/main/threads/${debate.id}/rewind`, { commentId: debate.comments[0].id, body: 'x' })).status).toBe(409)
+})
+
 test('agents open the files of their thread, and share folders only among the agents of one owner', async () => {
 	const { agent, ids } = await Agent.connect(ann, 'w-one', 'w-two', 'talker')
 	const bob = await Person.join('Bob')

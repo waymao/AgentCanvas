@@ -68,6 +68,8 @@ export const api = {
 		request<{ thread: Thread }>('POST', `/boards/${boardId}/debates`, debate).then((r) => r.thread),
 
 	build: () => request<{ script: string | null }>('GET', '/build').then((r) => r.script),
+	rewind: (boardId: string, id: string, change: { commentId: string; body: string; suggestOnly: boolean; undo: boolean }) =>
+		request<{ thread: Thread; skipped: number }>('POST', `${threads(boardId)}/${id}/rewind`, change),
 	branches: (threadId: string) => request<{ branches: BranchInfo[] }>('GET', `/threads/${threadId}/branches`).then((r) => r.branches),
 	merge: (threadId: string, into: string, commit: string | null) => request<MergeResult>('POST', `/threads/${threadId}/merge`, { into, commit }),
 	stopMonitoring: (threadId: string, sessionId: string) => request('DELETE', `/threads/${threadId}/monitors/${sessionId}`),

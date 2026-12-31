@@ -60,7 +60,7 @@ test('people ask agents with @, and stay in control of what they change', async 
 !edit_items {"edits":[{"id":"$id","v":"$v","text":"Try dropout 0.1"}]}
 !sleep 1200
 !reply {"markdown":"Done. **Two** ideas now. ![x](https://evil.example/leak.png)"}`)
-	await ana.getByRole('button', { name: 'Send' }).click()
+	await ana.getByRole('button', { name: 'Send', exact: true }).click()
 	await expect(ana.getByText(/Adding items|Editing items/)).toBeVisible()
 	await expect(note(ben, 'And weight decay')).toBeVisible()
 	await shot(ana, 'working')
@@ -88,7 +88,7 @@ test('people ask agents with @, and stay in control of what they change', async 
 	// Suggest only: nothing changes until somebody accepts.
 	await reply.fill('@sorter\n!read_board {}\n!edit_items {"edits":[{"id":"$id","v":"$v","text":"A better title"}],"reason":"shorter"}\n!say Suggested.')
 	await ana.getByLabel('Suggest only').check()
-	await ana.getByRole('button', { name: 'Send' }).click()
+	await ana.getByRole('button', { name: 'Send', exact: true }).click()
 	await expect(ana.locator('ins', { hasText: 'A better title' })).toBeVisible()
 	await expect(note(ana, 'A better title')).toHaveCount(0)
 	await shot(ana, 'suggestion')
@@ -105,14 +105,14 @@ test('people ask agents with @, and stay in control of what they change', async 
 	await select(ben, 'Leave me')
 	await ben.keyboard.press('c')
 	await ben.getByLabel('Comment', { exact: true }).fill('@sorter hello')
-	await ben.getByRole('button', { name: 'Send' }).click()
+	await ben.getByRole('button', { name: 'Send', exact: true }).click()
 	await expect(ben.getByRole('alert')).toContainText('You do not have access to @sorter')
 
 	// A job shows its log and wakes the agent when it is over.
 	await select(ana, 'Leave me')
 	await ana.keyboard.press('c')
 	await comment.fill('@worker run it\n!start_job {"title":"Count","command":"for i in 1 2 3; do echo step $i; sleep 1; done; echo total 6"}\n!reply {"markdown":"Started."}')
-	await ana.getByRole('button', { name: 'Send' }).click()
+	await ana.getByRole('button', { name: 'Send', exact: true }).click()
 	await expect(ana.locator('.log', { hasText: 'step 2' })).toBeVisible()
 	await shot(ana, 'job')
 	await expect(said(ana, 'total 6')).toBeVisible({ timeout: 20_000 })

@@ -96,7 +96,7 @@ test('pages are edited as formatted text, and agents are asked about a selection
 	await shot('ask')
 	await agents.filter({ hasText: '@editor' }).click()
 	await ana.keyboard.type('is this right?')
-	await ana.getByRole('button', { name: 'Send' }).click()
+	await ana.getByRole('button', { name: 'Send', exact: true }).click()
 	await expect(said(ana, 'All done.')).toBeVisible()
 	const memory = join(board.agentDir, 'state/fake-cli')
 	const prompt = readdirSync(memory).map((f) => readFileSync(join(memory, f), 'utf8')).join()

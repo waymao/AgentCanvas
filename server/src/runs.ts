@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import {
-	type AgentRun, type BeatResponse, type BranchInfo, type ClaimRequest, type CompleteRequest, type JobUpdate, type Level, lowerLevel, type Member, mentionsIn, type MergeResult,
+	type AgentRun, type BeatResponse, type BranchInfo, type ClaimRequest, type CompleteRequest, type JobUpdate, RewindRequest, type Level, lowerLevel, type Member, mentionsIn, type MergeResult,
 	TOOLS, type ToolName, type Work,
 	type Step, type ToolResult,
 } from '@ai-board/shared'
@@ -125,7 +125,7 @@ export class Runs {
 	}
 
 	private turnsToday = (threadId: string) =>
-		one<{ n: number }>(this.db, "SELECT count(*) AS n FROM runs WHERE thread_id = ? AND kind NOT IN ('debate', 'check') AND created_at > ?", threadId, Date.now() - 86_400_000)!.n
+		one<{ n: number }>(this.db, "SELECT count(*) AS n FROM runs JOIN threads ON threads.id = thread_id WHERE coalesce(rewound_from, threads.id) = ? AND kind NOT IN ('debate', 'check') AND runs.created_at > ?", threadId, Date.now() - 86_400_000)!.n
 
 	/** Turns that agents may still start for each other before a person has to speak again. */
 	private handoffsLeft(thread: ThreadRow) {
@@ -271,6 +271,7 @@ export class Runs {
 			items: selected.slice(0, 150).map((s) => canvas.describe(s, name)),
 			hasPictures: selected.some((s) => ['draw', 'highlight', 'line', 'image'].includes(s.type)),
 			team: run.kind === 'debate' ? null : this.team(run, thread),
+			rewound: !!one(this.db, 'SELECT 1 FROM seen WHERE session_id = ? AND thread_id = ? AND rewound = 1', session.id, thread.id),
 			page: thread.page_path ? this.page(run, thread, thread.page_path) : null,
 			monitor: run.kind === 'debate' ? null : (this.monitors.of(run) ?? null),
 		}
@@ -278,7 +279,7 @@ export class Runs {
 	/** The page a thread is about. The first turn gets all of it, so the agent sees a selected passage in its place. */
 	private page(run: RunRow, thread: ThreadRow, path: string) {
 		const page = this.boardOf(thread.id).pages.readNow(path)
-		const known = one(this.db, 'SELECT 1 FROM seen WHERE session_id = ? AND thread_id = ?', run.session_id, thread.id)
+		const known = one(this.db, 'SELECT 1 FROM seen WHERE session_id = ? AND thread_id = ? AND upto > 0', run.session_id, thread.id)
 		return { path, quote: thread.quote, context: thread.quote_context, version: page?.version ?? null, text: known ? null : (page?.text ?? null) }
 	}
 
@@ -394,7 +395,7 @@ export class Runs {
 			if (r.cliSessionId && run.kind !== 'debate') this.remember(run.session_id, r.cliSessionId)
 			if (r.diff) this.threads.setDiff(run.thread_id, serverId, r.diff)
 			if (r.outcome === 'done' && !cancelled) {
-				exec(this.db, 'INSERT INTO seen (session_id, thread_id, upto) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET upto = excluded.upto', run.session_id, run.thread_id, run.upto)
+				exec(this.db, 'INSERT INTO seen (session_id, thread_id, upto) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET upto = excluded.upto, rewound = 0', run.session_id, run.thread_id, run.upto)
 			}
 			this.end(run, cancelled ? 'cancelled' : r.outcome, r.error ?? null)
 		})
@@ -555,6 +556,10 @@ export class Runs {
 		const run = this.row(id)
 		this.control(member, run)
 		if (run.state === 'running') throw new HttpError(409, 'Stop the agent first.')
+		return this.revert(member, run)
+	}
+	private async revert(member: Member, run: RunRow) {
+		const { id } = run
 		// Claimed up front, so pressing Undo twice does it once.
 		if (!exec(this.db, "UPDATE runs SET review = 'undone' WHERE id = ? AND review <> 'undone'", id)) return { undone: 0, skipped: 0 }
 		const board = this.boardOf(run.thread_id)
@@ -578,6 +583,26 @@ export class Runs {
 		return { undone, skipped }
 	}
 
+	/**
+	 * Takes a thread back to one of the person's own comments, which gets a new text and is sent again. What came after
+	 * it is stopped and removed, and undone if they want.
+	 */
+	async rewind(member: Member, threadId: string, r: z.infer<typeof RewindRequest>) {
+		const sessions = this.mentioned(r.body, member, this.threads.row(threadId).board_id)
+		if (sessions.length) this.checkDailyLimit(threadId)
+		const hidden = this.threads.rewind(threadId, r.commentId, { authorId: member.id, body: r.body })
+		this.stopThread(hidden)
+		this.publish(threadId)
+		let skipped = 0
+		if (r.undo) {
+			// The newest first, so that several changes to one item lead back to its first state.
+			for (const run of all<RunRow>(this.db, 'SELECT * FROM runs WHERE thread_id = ? ORDER BY rowid DESC', hidden)) skipped += (await this.revert(member, run)).skipped
+		}
+		for (const s of sessions) this.request(threadId, s, member.id, { suggestOnly: r.suggestOnly })
+		this.publish(threadId)
+		return { skipped }
+	}
+
 	// --- jobs
 
 	updateJob(serverId: string, id: string, u: z.infer<typeof JobUpdate>): BeatResponse {
@@ -595,7 +620,7 @@ export class Runs {
 			this.changed(job.thread_id, job.session_id, `job.${state}`)
 		}
 		// Wake the agent to report, unless a person stopped the job.
-		if (over && state !== 'stopped' && one(this.db, 'SELECT 1 FROM sessions WHERE id = ? AND removed = 0', job.session_id)) {
+		if (over && state !== 'stopped' && !this.threads.row(job.thread_id).rewound_from && one(this.db, 'SELECT 1 FROM sessions WHERE id = ? AND removed = 0', job.session_id)) {
 			this.insert({ threadId: job.thread_id, sessionId: job.session_id, kind: 'job', level: job.level, askerId: job.requested_by, subject: id })
 		}
 		return { stop: !over && !!job.stop_requested }

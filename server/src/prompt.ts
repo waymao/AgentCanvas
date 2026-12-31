@@ -25,6 +25,8 @@ interface Base {
 	team: { agents: { name: string; cli: string; folder: string | null; online: boolean }[]; left: number } | null
 	/** What this agent is watching in this thread. */
 	monitor: { minutes: number; note: string; last_at: number | null; last_status: string | null } | null
+	/** The person took the thread back. The session may remember what is gone. */
+	rewound: boolean
 	page: { path: string; quote: string | null; context?: string | null; version?: string | null; text?: string | null } | null
 }
 
@@ -45,6 +47,9 @@ function common(p: Base) {
 		`You are @${p.name}, a member of the shared board "${p.board}", where people and AI agents work together on a freeform canvas with comment threads and Markdown pages. You act on it only through the tools of the "board" MCP server, which reach only this board. Things you remember from other boards may not apply here, and do not repeat them unless asked.`,
 		folder(p),
 	]
+	if (p.rewound) {
+		parts.push(`This thread was rewound: later comments were removed, and with them turns you may remember. Go by the thread as it is shown here. Do not rely on, repeat or mention what was removed. Changes to the board may have been undone, so look again before you change something.${p.level === 'work' ? ' Files, commits and cluster jobs from before were not reverted: check what is there first.' : ''}`)
+	}
 	if (p.instructions) parts.push(block('Standing instructions from your owner', p.instructions))
 	return parts
 }

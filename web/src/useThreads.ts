@@ -32,6 +32,11 @@ export function useThreads(boardId: string) {
 				return created
 			},
 			reply: async (id: string, body: string, suggestOnly: boolean) => merge([await api.addComment(boardId, id, body, suggestOnly)]),
+			rewind: async (id: string, change: Parameters<typeof api.rewind>[2]) => {
+				const { thread, skipped } = await api.rewind(boardId, id, change)
+				merge([thread])
+				return skipped
+			},
 			update: async (id: string, change: Parameters<typeof api.updateThread>[2]) => merge([await api.updateThread(boardId, id, change)]),
 		}),
 		[boardId, byId, merge]

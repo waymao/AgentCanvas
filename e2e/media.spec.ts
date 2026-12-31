@@ -113,7 +113,7 @@ test('photos, videos and formulas can be put in a page', async ({ browser }, inf
 	await text.getByText('It costs').click()
 	await ana.getByRole('button', { name: 'Comment on this page' }).click()
 	await ana.getByRole('textbox', { name: /comment/i }).fill('Is $a^2$ right? It costs $5 and $10. See $HOME/$USER.\n\n$$\na^2 + b^2\n$$')
-	await ana.getByRole('button', { name: 'Send' }).click()
+	await ana.getByRole('button', { name: 'Send', exact: true }).click()
 	await expect(ana.locator('.panel .katex-display')).toHaveCount(1)
 	await expect(ana.locator('.panel .katex')).toHaveCount(2)
 	await expect(ana.locator('.panel .markdown').first()).toContainText('It costs $5 and $10. See $HOME/$USER.')

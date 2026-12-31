@@ -12,15 +12,19 @@ interface Props {
 	label: string
 	/** Text to begin with, such as the @ name of the agent the thread talks to. */
 	start?: string
+	/** The text of a comment that is being changed. */
+	initial?: string
+	initialSuggestOnly?: boolean
+	sendLabel?: string
 	onSend(body: string, suggestOnly: boolean): Promise<unknown>
 	/** Shown under the box, given the agents that the text mentions. */
 	below?(asked: SessionView[]): ReactNode
 }
 
-export function Composer({ draftKey, label, start = '', onSend, below }: Props) {
+export function Composer({ draftKey, label, start = '', initial = '', initialSuggestOnly = false, sendLabel = 'Send', onSend, below }: Props) {
 	const { agents, openAgents } = useBoard()
-	const [body, setBody] = useState(drafts.get(draftKey) || start)
-	const [suggestOnly, setSuggestOnly] = useState(false)
+	const [body, setBody] = useState(drafts.get(draftKey) || initial || start)
+	const [suggestOnly, setSuggestOnly] = useState(initialSuggestOnly)
 	const [menu, setMenu] = useState<{ from: number; query: string; index: number; below: boolean } | null>(
 		// Opened to ask an agent: the list is there at once.
 		start === '@' && !drafts.get(draftKey) ? { from: 1, query: '', index: 0, below: true } : null
@@ -113,7 +117,7 @@ export function Composer({ draftKey, label, start = '', onSend, below }: Props) 
 				) : (
 					<span className="muted">Ctrl+Enter to send</span>
 				)}
-				<button className="primary" disabled={busy || !hasText(body, start)}>Send</button>
+				<button className="primary" disabled={busy || !hasText(body, start)}>{sendLabel}</button>
 			</div>
 		</form>
 		{below?.(hasText(body, start) ? asked : [])}

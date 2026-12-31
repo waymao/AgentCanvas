@@ -41,7 +41,7 @@ export class RunSteps {
 
 	private runs(where: string, value: string, limit: number) {
 		return all<ActivityRun & { ownerId: string }>(this.db, `SELECT runs.id, runs.session_id AS sessionId, agent.name AS agentName, asker.name AS requestedBy, sessions.owner_id AS ownerId,
-			threads.id AS threadId, threads.number AS threadNumber, boards.id AS boardId, boards.name AS boardName,
+			coalesce(threads.rewound_from, threads.id) AS threadId, threads.number AS threadNumber, boards.id AS boardId, boards.name AS boardName,
 			runs.kind, runs.state, runs.error, runs.created_at AS createdAt, runs.started_at AS startedAt, runs.ended_at AS endedAt
 			FROM runs JOIN sessions ON sessions.id = runs.session_id JOIN members AS agent ON agent.id = runs.session_id JOIN members AS asker ON asker.id = runs.requested_by
 			JOIN threads ON threads.id = runs.thread_id JOIN boards ON boards.id = threads.board_id WHERE ${where} = ? ORDER BY runs.created_at DESC, runs.rowid DESC LIMIT ?`, value, limit)

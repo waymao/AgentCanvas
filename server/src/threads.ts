@@ -22,6 +22,8 @@ export interface ThreadRow {
 	resolved: number
 	created_at: number
 	rev: number
+	/** Set for a hidden thread that holds what was removed from this one. */
+	rewound_from: string | null
 }
 
 interface CommentRow {
@@ -57,7 +59,7 @@ export class Threads {
 	}
 
 	list(boardId: string): Thread[] {
-		return all<ThreadRow>(this.db, 'SELECT * FROM threads WHERE board_id = ?', boardId).map((r) => this.view(r))
+		return all<ThreadRow>(this.db, 'SELECT * FROM threads WHERE board_id = ? AND rewound_from IS NULL', boardId).map((r) => this.view(r))
 	}
 
 	row(id: string): ThreadRow {
@@ -68,7 +70,7 @@ export class Threads {
 
 	get(boardId: string, id: string): Thread {
 		const row = this.row(id)
-		if (row.board_id !== boardId) throw new HttpError(404, 'That thread does not exist.')
+		if (row.board_id !== boardId || row.rewound_from) throw new HttpError(404, 'That thread does not exist.')
 		return this.view(row)
 	}
 
@@ -92,6 +94,36 @@ export class Threads {
 			this.touch(id, comment.authorId, 'comment.created')
 			return commentId
 		})
+	}
+
+	/**
+	 * Puts a new comment in the place of an old one, and moves that and everything after it to a hidden thread.
+	 * Nothing is deleted, and turns that are still ending have a place to report to. Returns the hidden thread.
+	 */
+	rewind(id: string, commentId: string, comment: NewComment): string {
+		const cut = one<{ at: number; created_at: number; author_id: string; kind: string }>(this.db, 'SELECT rowid AS at, created_at, author_id, kind FROM comments WHERE id = ? AND thread_id = ?', commentId, id)
+		if (!cut) throw new HttpError(404, 'That comment is no longer in this thread.')
+		if (cut.author_id !== comment.authorId || cut.kind !== 'comment') throw new HttpError(403, 'You can only resend your own comments.')
+		const later = 'SELECT id FROM runs WHERE thread_id = ? AND created_at >= ?'
+		if (one(this.db, `SELECT 1 FROM runs WHERE id IN (${later}) AND kind = 'debate'`, id, cut.created_at) || one(this.db, "SELECT 1 FROM debates WHERE thread_id = ? AND state IN ('running', 'paused')", id)) {
+			throw new HttpError(409, 'A debate cannot be rewound. Start a new one instead.')
+		}
+		const hidden = randomUUID()
+		transaction(this.db, () => {
+			exec(this.db, `INSERT INTO threads (id, number, board_id, page_id, shape_ids, page_path, handoffs, resolved, created_at, rev, rewound_from)
+				SELECT ?, number, board_id, page_id, shape_ids, page_path, 0, 1, ?, rev, id FROM threads WHERE id = ?`, hidden, Date.now(), id)
+			// Whoever took part in the removed turns, or was shown removed comments, gets the thread afresh.
+			exec(this.db, `INSERT INTO seen (session_id, thread_id, upto, rewound) SELECT session_id, ?, 0, 1 FROM (
+				SELECT session_id FROM runs WHERE id IN (${later}) AND state NOT IN ('queued', 'approval') UNION SELECT session_id FROM seen WHERE thread_id = ? AND upto >= ?) WHERE true
+				ON CONFLICT DO UPDATE SET upto = 0, rewound = 1`, id, id, cut.created_at, id, cut.at)
+			for (const table of ['suggestions', 'jobs']) exec(this.db, `UPDATE ${table} SET thread_id = ? WHERE run_id IN (${later})`, hidden, id, cut.created_at)
+			exec(this.db, 'UPDATE monitors SET thread_id = ? WHERE thread_id = ? AND set_at >= ?', hidden, id, cut.created_at)
+			exec(this.db, 'UPDATE runs SET thread_id = ? WHERE thread_id = ? AND created_at >= ?', hidden, id, cut.created_at)
+			exec(this.db, 'UPDATE comments SET thread_id = ? WHERE thread_id = ? AND rowid >= ?', hidden, id, cut.at)
+			this.insertComment(id, comment)
+			this.touch(id, comment.authorId, 'thread.rewound')
+		})
+		return hidden
 	}
 
 	setResolved(id: string, memberId: string, resolved: boolean) {

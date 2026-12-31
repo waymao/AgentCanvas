@@ -364,6 +364,12 @@ export const CreateThreadRequest = z
 	})
 	.refine((r) => r.shapeIds.length > 0 || r.pagePath, 'Choose an item or a page to comment on')
 export const AddCommentRequest = z.object({ body: commentBody, suggestOnly: z.boolean().default(false) })
+/** Replaces a comment and removes everything after it. */
+export const RewindRequest = z.object({
+	commentId: z.string().max(100), body: commentBody, suggestOnly: z.boolean().default(false),
+	/** Also undo what the removed turns changed on the board and in pages. */
+	undo: z.boolean().default(true),
+})
 export const UpdateThreadRequest = z.object({ resolved: z.boolean().optional(), handoffs: handoffs.optional(), addAgent: z.string().max(100).optional(), removeAgent: z.string().max(100).optional() })
 
 const boardName = z.string().trim().min(1, 'Give the board a name.').max(60)

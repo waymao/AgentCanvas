@@ -316,6 +316,13 @@ const MIGRATIONS = [
 	CREATE TABLE thread_agents (thread_id TEXT NOT NULL REFERENCES threads(id), session_id TEXT NOT NULL REFERENCES sessions(id), PRIMARY KEY (thread_id, session_id)) STRICT;
 	INSERT INTO thread_agents SELECT DISTINCT thread_id, session_id FROM runs;
 	`,
+	`
+	-- When a person rewinds a thread, what they removed moves to a hidden thread that points to the one it came from.
+	ALTER TABLE threads ADD COLUMN rewound_from TEXT REFERENCES threads(id);
+	-- The session may remember comments that are gone. Cleared once it finished a turn after the rewind.
+	ALTER TABLE seen ADD COLUMN rewound INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE monitors ADD COLUMN set_at INTEGER NOT NULL DEFAULT 0;
+	`,
 ]
 
 export type Db = DatabaseSync

@@ -4,7 +4,7 @@ import { extname, join } from 'node:path'
 import {
 	AcceptInviteRequest, AddCommentRequest, AddServerRequest, AddSessionRequest, AGENT_FILE_MAX_BYTES, AddKeyRequest, AnswerRequest, ASSET_MAX_BYTES, BeatRequest, PDF_MAX_BYTES, ClaimRequest,
 	CompleteRequest, CreateBoardRequest, CreateThreadRequest, DebateAction, FoundSessionsRequest, JobUpdate, LoginRequest, type Member, RunAction,
-	MergeRequest, SavePageRequest, StartDebateRequest, SuggestionAction, ToolCallRequest, UpdateBoardRequest, UpdateSessionRequest, UpdateThreadRequest, PAGE_MEDIA_MAX_BYTES,
+	MergeRequest, RewindRequest, SavePageRequest, StartDebateRequest, SuggestionAction, ToolCallRequest, UpdateBoardRequest, UpdateSessionRequest, UpdateThreadRequest, PAGE_MEDIA_MAX_BYTES,
 } from '@ai-board/shared'
 import cookie from '@fastify/cookie'
 import fastifyStatic from '@fastify/static'
@@ -50,7 +50,8 @@ export async function buildApp(config: Config) {
 	const assets = new Assets(config.dataDir)
 	const boards = await Boards.load(db, config.dataDir)
 	const publish = (threadId: string) => {
-		const { board_id } = threads.row(threadId)
+		const { board_id, rewound_from } = threads.row(threadId)
+		if (rewound_from) return
 		boards.get(board_id)?.send({ type: 'thread', thread: threads.get(board_id, threadId) })
 	}
 	const agents = new Agents(db, () => boards.send({ type: 'agents' }))
@@ -239,6 +240,12 @@ export async function buildApp(config: Config) {
 			threads.addComment(id, comment)
 			return id
 		})
+	})
+	app.post('/api/boards/:boardId/threads/:threadId/rewind', async (req) => {
+		const b = board(req)
+		const { id } = threads.get(b.id, param(req, 'threadId'))
+		const { skipped } = await runs.rewind(req.login.member, id, parse(RewindRequest, req.body))
+		return { thread: threads.get(b.id, id), skipped }
 	})
 	app.patch('/api/boards/:boardId/threads/:threadId', async (req) => {
 		const b = board(req)
