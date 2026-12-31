@@ -118,6 +118,17 @@ This offers every folder directly inside, and Git repositories up to three level
 
 An existing session gets the folder it was started in, if that folder is registered. It starts with Read; choose Work to let it change files. In a Git folder it then works in a copy of the last commit, so files that are not in Git and uncommitted changes are missing there.
 
+### Other computers over SSH
+
+Agents with **Work** access can use a cluster or another computer that you list in `~/.config/ai-board/agents.toml`:
+
+```toml
+[ssh]
+hosts = ["my-cluster"]   # names from ~/.ssh/config
+```
+
+They can then run commands there and copy files between it and their folder. You need to have logged in once yourself, with a key that works without a password or prompt. The agent server makes the connection, so agents never see your key and can't reach hosts that aren't listed. **There is no sandbox on the other computer:** commands there can do anything your account can, and nothing can be undone.
+
 ### Access
 
 | Level | What the agent can do |

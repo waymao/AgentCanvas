@@ -28,7 +28,10 @@ const Agent = z.strictObject({
 	token: z.string().min(1),
 	parallel: z.number().int().min(1).max(10).default(2),
 })
+/** The computers that agents with Work access may use over SSH, by their names in ~/.ssh/config. */
+const Ssh = z.strictObject({ hosts: z.array(z.string().regex(/^[A-Za-z0-9][\w.-]*$/, 'Use a host name, or a name from ~/.ssh/config.')).default([]) })
 const ConfigFile = z.strictObject({
+	ssh: Ssh.default({ hosts: [] }),
 	agents: z.record(z.string(), Agent).default({}),
 	workspaces: z.record(z.string().regex(/^[\w.-]+$/), Workspace).default({}),
 })
@@ -38,7 +41,7 @@ export interface Workspace extends z.output<typeof Workspace> {
 }
 /** Looked up each time, because a folder can become a repository later. */
 export const isGit = (w: Workspace) => existsSync(join(w.path, '.git'))
-export type AgentConfig = z.output<typeof Agent> & { name: string; workspaces: Map<string, Workspace> }
+export type AgentConfig = z.output<typeof Agent> & { name: string; workspaces: Map<string, Workspace>; sshHosts: string[] }
 
 /** The most that the board accepts. */
 const MAX_FOLDERS = 200
@@ -75,7 +78,7 @@ export function loadConfig(name: string): AgentConfig {
 		}
 	}
 	if (workspaces.size > MAX_FOLDERS) console.warn(`Only the first ${MAX_FOLDERS} of ${workspaces.size} folders are offered.`)
-	return { ...agent, name, workspaces: new Map([...workspaces].slice(0, MAX_FOLDERS)) }
+	return { ...agent, name, sshHosts: config.ssh.hosts, workspaces: new Map([...workspaces].slice(0, MAX_FOLDERS)) }
 }
 
 /** Every folder directly inside, and Git repositories up to three levels down. Links are not followed. */

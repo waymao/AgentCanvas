@@ -101,6 +101,8 @@ export const contentText = (content: unknown): string =>
 /** A call of one of the board's tools, or of ours. */
 export const boardTool = (name: string, args: any): Pick<StepChange, 'kind' | 'text' | 'input'> => {
 	if (name === 'run_command') return command(String(args?.command ?? ''))
+	if (name === 'ssh_run') return { kind: 'command', text: `On ${args?.host}: ${short(String(args?.command ?? ''), 160)}`, input: String(args?.command ?? '') }
+	if (name === 'ssh_copy') return { kind: 'command', text: `Copying ${short(String(args?.direction === 'from' ? args?.remote : args?.local), 120)} ${args?.direction} ${args?.host}`, input: fields(args) }
 	if (name === 'open_page') return { kind: 'web', text: opening(args?.url), input: args?.url ?? '' }
 	return { kind: 'tool', text: toolLabel(name) ?? name, input: fields(args) }
 }

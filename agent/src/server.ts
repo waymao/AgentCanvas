@@ -14,6 +14,7 @@ import { changes, readOnly, type WorkFolder, writable } from './folders.ts'
 import { Jobs } from './jobs.ts'
 import { branches, merge } from './merge.ts'
 import type { Mount } from './sandbox.ts'
+import { sshNote } from './ssh.ts'
 import { openFile, receivedMount, share, sharedWith } from './sharing.ts'
 import { Steps } from './steps.ts'
 import { runTurn, type TurnOptions } from './turn.ts'
@@ -132,9 +133,10 @@ export class AgentServer {
 			if (folder) received = await mkdtemp(join(tmpdir(), 'aib-files-'))
 			const reach: Reach = { folder, shared: shared.mounts, received }
 			let answered = false
+			const { sshHosts } = this.config
 			const options: TurnOptions = {
-				name: run.session.name, prompt: this.whereabouts(run, folder) + shared.note + run.prompt, cliSessionId: run.session.cliSessionId, fork: run.session.fork, sessionFolder: run.session.folder, model: run.session.model,
-				level: run.level, folder: folder && { ...folder, mounts: [...folder.mounts, ...shared.mounts, receivedMount(received!)] }, tools: run.tools, maxMinutes: run.maxMinutes, stop: stop.signal,
+				name: run.session.name, prompt: this.whereabouts(run, folder) + (run.level === 'work' && sshHosts.length ? sshNote(sshHosts) : '') + shared.note + run.prompt, cliSessionId: run.session.cliSessionId, fork: run.session.fork, sessionFolder: run.session.folder, model: run.session.model,
+				level: run.level, folder: folder && { ...folder, mounts: [...folder.mounts, ...shared.mounts, receivedMount(received!)] }, tools: run.tools, sshHosts, maxMinutes: run.maxMinutes, stop: stop.signal,
 				call: async (name, args) => {
 					const answer = await this.call(run, reach, name, args)
 					if (ANSWERS.includes(name) && !answer.error) answered = true

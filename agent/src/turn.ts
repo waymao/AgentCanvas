@@ -10,6 +10,7 @@ import type { WorkFolder } from './folders.ts'
 import { type CallTool, serveTools } from './mcp.ts'
 import { gitIdentity, sandboxed } from './sandbox.ts'
 import { shellTool } from './shell.ts'
+import { sshTools } from './ssh.ts'
 import { pageTool } from './web-page.ts'
 
 export interface TurnOptions {
@@ -24,6 +25,8 @@ export interface TurnOptions {
 	level: Level
 	folder: WorkFolder | null
 	tools: string[]
+	/** Computers it may use over SSH. */
+	sshHosts?: string[]
 	call: CallTool
 	onStep(change: StepChange): void
 	stop: AbortSignal
@@ -38,6 +41,7 @@ export async function runTurn(adapter: Adapter, o: TurnOptions): Promise<Outcome
 	const runDir = mkdtempSync(join(tmpdir(), 'aib-'))
 	const local = [
 		...(o.level === 'work' && o.folder && !adapter.safeShell ? [shellTool(o.folder, o.name, o.stop)] : []),
+		...(o.level === 'work' && o.folder && o.sshHosts?.length ? sshTools(o.sshHosts, o.folder, o.stop) : []),
 		...(adapter.opensPages ? [] : [pageTool(o.stop)]),
 	]
 	const server = await serveTools(join(runDir, 's'), o.tools, o.call, local)
