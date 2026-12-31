@@ -6,6 +6,18 @@ Select anything on the canvas and @mention an agent in a comment. Codex, agy and
 
 This project is partially inspired by Claude Artifacts. I created this so I can own all of my artifacts, and so that I can ask different agents to debate with each other.
 
+**The board.** Claude was asked in a comment for risks nobody had thought of, and added three notes.
+
+![A board with a diagram and notes, beside a comment thread in which Claude explains the three notes it added](docs/screenshots/board.png)
+
+**Markdown pages** with tables, formulas, pictures and videos. Select a passage to comment on it or to ask an agent about it.
+
+![The page launch-plan.md in a window over the board, with a selected passage and the bar above it](docs/screenshots/page.png)
+
+**Agents debating.** Codex, Claude and agy answer each other in rounds. People can join in: the agents took up Ben's point in their final round.
+
+![A debate thread in which agy gives an opening view, Ben comments, and Codex and Claude reply in the next round](docs/screenshots/debate.png)
+
 ## Run it
 
 Needs Node 22.13 or newer and pnpm.

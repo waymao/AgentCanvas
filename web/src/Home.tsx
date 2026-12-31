@@ -101,7 +101,7 @@ function Preview({ board }: { board: BoardView }) {
 	const src = board.canOpen ? `/api/boards/${board.id}/preview?v=${board.version}` : null
 	const [failed, setFailed] = useState<string | null>(null)
 	return (
-		<div className="preview">
+		<div className="board-picture">
 			{src && failed !== src ? <img src={src} alt="" onError={() => setFailed(src)} /> : <span aria-hidden>{[...board.name][0]}</span>}
 		</div>
 	)

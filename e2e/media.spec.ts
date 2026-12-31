@@ -62,6 +62,10 @@ test('photos, videos and formulas can be put in a page', async ({ browser }, inf
 	await insert.getByRole('button', { name: 'Formula', exact: true }).click()
 	await ana.keyboard.type('\\frac{a}{b}')
 	await expect(text.locator('.katex-display')).toHaveCount(1)
+	// As dark as the text, and not much larger.
+	const formula = await text.locator('.katex-display .katex').evaluate((el) => ({ size: parseFloat(getComputedStyle(el).fontSize), color: getComputedStyle(el).color }))
+	expect(formula).toMatchObject({ color: await text.evaluate((el) => getComputedStyle(el).color) })
+	expect(formula.size).toBeLessThan(28)
 	await expect.poll(file).toContain('Energy is $E=mc^2$ here.')
 	await expect.poll(file).toContain('$$\n\\frac{a}{b}\n$$')
 	await ana.screenshot({ path: info.outputPath('media.png') })
