@@ -1,6 +1,7 @@
 import type { Attachment } from '@ai-board/shared'
 import { useEffect, useRef, useState } from 'react'
 import { isVideo } from './Markdown.tsx'
+import { DownloadIcon, Player } from './Player.tsx'
 
 export interface Media { name: string; url: string; video: boolean }
 
@@ -48,7 +49,7 @@ export function Preview({ media, start = 0, onClose }: { media: Media[]; start?:
 			onKeyDown={(e) => {
 				e.stopPropagation()
 				// In a video these keys jump in time.
-				if (media.length < 2 || e.target instanceof HTMLVideoElement) return
+				if (media.length < 2 || m.video) return
 				if (e.key === 'ArrowLeft') go(-1)
 				if (e.key === 'ArrowRight') go(1)
 			}}
@@ -56,12 +57,12 @@ export function Preview({ media, start = 0, onClose }: { media: Media[]; start?:
 			<header>
 				<span className="name">{m.name}{media.length > 1 && <span className="muted"> · {index + 1} of {media.length}</span>}</span>
 				{media.length > 1 && <><button type="button" className="quiet" aria-label="Previous" onClick={() => go(-1)}>‹</button><button type="button" className="quiet" aria-label="Next" onClick={() => go(1)}>›</button></>}
-				<a className="quiet" href={m.url} download={m.name}>Download</a>
+				<a className="download" href={m.url} download={m.name}><DownloadIcon /> Download</a>
 				<button type="button" className="quiet" aria-label="Close preview" autoFocus onClick={close}>✕</button>
 			</header>
 			<div className="stage">
 				{failed ? <p>This browser cannot show this file. You can still download it.</p>
-					: m.video ? <video key={m.url} src={m.url} controls autoPlay playsInline aria-label={m.name} onError={() => setFailed(true)} />
+					: m.video ? <Player key={m.url} src={m.url} name={m.name} onError={() => setFailed(true)} />
 						: <img key={m.url} src={m.url} alt={m.name} onError={() => setFailed(true)} />}
 			</div>
 		</dialog>

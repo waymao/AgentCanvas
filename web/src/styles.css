@@ -323,8 +323,30 @@ dialog pre { width: 100%; }
 .preview-dialog::backdrop { background: #000b; }
 .preview-dialog header { display: flex; align-items: center; gap: 4px; padding: 8px 12px; background: #fff; }
 .preview-dialog .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-.preview-dialog header a { text-decoration: none; }
+.preview-dialog .download { display: flex; align-items: center; gap: 6px; margin: 0 4px; padding: 5px 12px 5px 8px; border-radius: 7px; background: var(--accent); color: #fff; font-weight: 500; text-decoration: none; }
 .preview-dialog .stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 16px; }
-.preview-dialog .stage img, .preview-dialog .stage video { max-width: 100%; max-height: 100%; border-radius: 6px; background: #fff; }
-.preview-dialog .stage video { background: #000; }
+.preview-dialog .stage img { max-width: 100%; max-height: 100%; border-radius: 6px; background: #fff; }
 .preview-dialog .stage p { padding: 16px; border-radius: 8px; background: #fff; }
+
+/* The video player */
+.player { display: flex; flex-direction: column; max-width: 100%; max-height: 100%; min-width: min(100%, 640px); border-radius: 8px; overflow: hidden; background: #000; outline: none; }
+.player video { flex: 0 1 auto; min-height: 0; max-width: 100%; object-fit: contain; cursor: pointer; }
+.player:fullscreen { border-radius: 0; }
+.player:fullscreen video { flex: 1; width: 100%; }
+.controls { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 8px; background: #1b1c1f; color: #fff; }
+.controls button, .controls a { display: grid; place-items: center; flex: none; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 7px; background: none; color: #fff; }
+.controls button:hover, .controls a:hover, .controls [aria-pressed="true"] { background: #fff3; }
+.controls .time { flex: none; font-size: 13px; font-variant-numeric: tabular-nums; }
+.controls select { flex: none; width: auto; padding: 4px; border: 0; background: #1b1c1f; color: #fff; }
+.controls input[type="range"] { flex: 1; min-width: 40px; height: 24px; margin: 0 8px; padding: 0; border: 0; appearance: none; background: none; cursor: pointer; }
+.controls input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, #fff var(--done), #fff5 var(--done)); }
+.controls input[type="range"]::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: #fff; }
+.controls input[type="range"]::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, #fff var(--done), #fff5 var(--done)); }
+.controls input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: #fff; }
+/* On a phone the position gets a row of its own. */
+@media (max-width: 700px) {
+	.player { min-width: 100%; }
+	.controls { flex-wrap: wrap; }
+	.controls input[type="range"] { order: -1; flex: 1 0 calc(100% - 16px); }
+	.controls .time { margin-right: auto; }
+}
