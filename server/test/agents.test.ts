@@ -456,14 +456,24 @@ test('agents ask each other, and always stop', async () => {
 	const thread = await ann.ask([note('B')], '@one start')
 	const turns = await talk()
 	expect(turns).toHaveLength(1 + 6)
-	expect(turns[0]!.prompt).toContain('- @two (fake)')
-	expect(turns[0]!.prompt).toContain('6 such turns are left')
+	// It hears only about agents in this conversation. It could still mention the others, and did.
+	expect(turns[0]!.prompt).not.toMatch(/Other agents|@two|@three/)
+	expect(turns[1]!.prompt).toContain('- @one (fake)')
+	expect(turns[1]!.prompt).toContain('- @three (fake)')
+	expect(turns[1]!.prompt).toContain('4 such turns are left')
 	expect(turns[1]!.prompt).toContain('@one, another AI agent, asked you')
 	expect(turns.at(-1)!.prompt).toContain('Mention no agent')
 	const after = await ann.thread(thread.id)
 	expect(after.runs[1]).toMatchObject({ agentName: 'two', requestedBy: 'Ann', via: 'one' })
 	expect(after.comments.some((c) => c.kind === 'system' && c.body.includes('Reply to let them go on'))).toBe(true)
 	expect(after.sessionId).toBe(after.runs[0]!.sessionId) // Replies still start with the agent Ann asked.
+
+	// Agents mentioned together know of each other from the start, and not of the third.
+	await ann.ask([note('C')], '@one and @two start', { handoffs: 2 })
+	const [first, second] = await talk()
+	expect(first!.prompt).toContain('- @two (fake)')
+	expect(second!.prompt).toContain('- @one (fake)')
+	expect(first!.prompt).not.toContain('@three')
 
 	// A comment by a person gives them the same number again.
 	await ann.answer(thread.id, '@two go on')
@@ -494,12 +504,11 @@ test('agents open the files of their thread, and share folders only among the ag
 
 	const one = (await agent.claim())!
 	expect(one.shared).toEqual([])
-	expect(one.prompt).toContain('share_folder')
 	const sent = await server.app.inject({ method: 'POST', url: `/agent/runs/${one.id}/files?name=report.md`, headers: { authorization: `Bearer ${agent.token}`, 'content-type': 'application/octet-stream' }, payload: Buffer.from('# Report') })
 	const file = sent.json().id as string
 	const said = (await agent.post(url(one.id, 'share'), {})).body.text as string
-	expect(said).toContain('@w-two')
-	expect(said).not.toMatch(/talker|w-bob/)
+	expect(said).toContain('Shared.')
+	expect(said).not.toMatch(/w-two|talker|w-bob/) // They are not in this conversation yet.
 	await agent.tool(one.id, 'reply', { markdown: '@w-two please check' })
 	await agent.done(one.id)
 	expect((await ann.thread(thread.id)).shares).toEqual([{ sessionId: ids[0], agentName: 'w-one', ownerId: ann.id, workspace: 'lab' }])
@@ -508,6 +517,7 @@ test('agents open the files of their thread, and share folders only among the ag
 	expect(two.session.name).toBe('w-two')
 	expect(two.shared).toEqual([{ sessionId: ids[0], agent: 'w-one', workspace: 'lab' }])
 	expect(two.prompt).toContain(`report.md (id: ${file})`)
+	expect(two.prompt).toContain('share_folder')
 	const opened = await get(agent, url(two.id, `files/${file}`))
 	expect([opened.body, opened.headers['x-file-name'], opened.headers['x-file-author']]).toEqual(['# Report', 'report.md', 'w-one'])
 	await agent.done(two.id)
