@@ -301,6 +301,16 @@ const MIGRATIONS = [
 		PRIMARY KEY (thread_id, session_id)
 	) STRICT;
 	`,
+	`
+	-- Keys for people's own programs, which connect over MCP. Each is a member, so its work carries its name.
+	CREATE TABLE access_keys (
+		id TEXT PRIMARY KEY REFERENCES members(id),
+		owner_id TEXT NOT NULL REFERENCES members(id),
+		token_hash TEXT NOT NULL UNIQUE,
+		created_at INTEGER NOT NULL,
+		used_at INTEGER
+	) STRICT;
+	`,
 ]
 
 export type Db = DatabaseSync

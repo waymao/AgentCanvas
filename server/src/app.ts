@@ -2,7 +2,7 @@ import { createReadStream, existsSync, unwatchFile, watchFile } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import {
-	AcceptInviteRequest, AddCommentRequest, AddServerRequest, AddSessionRequest, AGENT_FILE_MAX_BYTES, AnswerRequest, ASSET_MAX_BYTES, BeatRequest, PDF_MAX_BYTES, ClaimRequest,
+	AcceptInviteRequest, AddCommentRequest, AddServerRequest, AddSessionRequest, AGENT_FILE_MAX_BYTES, AddKeyRequest, AnswerRequest, ASSET_MAX_BYTES, BeatRequest, PDF_MAX_BYTES, ClaimRequest,
 	CompleteRequest, CreateBoardRequest, CreateThreadRequest, DebateAction, FoundSessionsRequest, JobUpdate, LoginRequest, type Member, RunAction,
 	MergeRequest, SavePageRequest, StartDebateRequest, SuggestionAction, ToolCallRequest, UpdateBoardRequest, UpdateSessionRequest, UpdateThreadRequest, PAGE_MEDIA_MAX_BYTES,
 } from '@ai-board/shared'
@@ -22,6 +22,7 @@ import { Debates } from './debates.ts'
 import { exec, openDb, one } from './db.ts'
 import { HttpError } from './errors.ts'
 import { RateLimit } from './rate-limit.ts'
+import { AccessKeys, Mcp } from './mcp.ts'
 import { Previews } from './previews.ts'
 import { Renderer } from './render.ts'
 import { Runs } from './runs.ts'
@@ -58,6 +59,8 @@ export async function buildApp(config: Config) {
 	const renderer = new Renderer(config.webDir, config.chromium, assets)
 	const previews = new Previews(renderer)
 	const tools = new ToolCalls(runs, renderer)
+	const keys = new AccessKeys(db)
+	const mcp = new Mcp({ db, boards, runs, renderer, publish })
 	const attempts = new RateLimit(10, 60_000)
 
 	const app = Fastify({ bodyLimit: 2 * 1024 * 1024 })
@@ -356,6 +359,25 @@ export async function buildApp(config: Config) {
 	// --- agents, as people see them
 	app.get('/api/agents', async (req) => ({ servers: agents.servers(), sessions: agents.views(req.login.member) }))
 	// Anyone may connect agents that run on their own machine, with their own CLI login.
+	app.get('/api/keys', async (req) => ({ keys: keys.list(req.login.member) }))
+	app.post('/api/keys', async (req) => keys.add(req.login.member, parse(AddKeyRequest, req.body).name))
+	app.delete('/api/keys/:id', async (req) => {
+		keys.remove(req.login.member, param(req, 'id'))
+		return { ok: true }
+	})
+	// For Claude Code and other programs. Without a session, so there is nothing to stream with GET or to end with DELETE.
+	app.route({
+		method: ['GET', 'POST', 'DELETE'], url: '/mcp', bodyLimit: 2 * 1024 * 1024,
+		handler: async (req, reply) => {
+			if (req.headers.origin) requireSameOrigin(req)
+			const token = /^Bearer (.+)$/i.exec(req.headers.authorization ?? '')?.[1]
+			const who = token ? keys.find(token) : null
+			if (!who) throw new HttpError(401, 'This key is not valid. Make a new one on the board, under Agents.')
+			if (req.method !== 'POST') return reply.code(405).header('Allow', 'POST').send({ error: 'Use POST.' })
+			const answer = await mcp.answer(who, req.body)
+			return answer ? answer : reply.code(202).send()
+		},
+	})
 	app.post('/api/agent-servers', async (req) => {
 		const { name, cli } = parse(AddServerRequest, req.body)
 		return agents.addServer(req.login.member, name, cli)

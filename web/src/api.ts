@@ -1,4 +1,5 @@
 import type {
+	AccessKeyView,
 	ActivityRun, AddSessionRequest, AgentServerView, BoardView, BranchInfo, Cli, CreateThreadRequest, DebateAction, FoundSession, Member, MergeResult, PageInfo, PageRevision, PageView, RunAction, RunActivity, SavePageRequest,
 	SessionView, StartDebateRequest, SuggestionAction, Thread, UpdateBoardRequest, UpdateSessionRequest, UpdateThreadRequest,
 } from '@ai-board/shared'
@@ -77,6 +78,9 @@ export const api = {
 	debate: (id: string, action: z.input<typeof DebateAction>['action']) => request('POST', `/debates/${id}`, { action }),
 
 	agents: () => request<{ servers: AgentServerView[]; sessions: SessionView[] }>('GET', '/agents'),
+	keys: () => request<{ keys: AccessKeyView[] }>('GET', '/keys').then((r) => r.keys),
+	addKey: (name: string) => request<{ id: string; token: string }>('POST', '/keys', { name }),
+	removeKey: (id: string) => request('DELETE', `/keys/${id}`),
 	addServer: (name: string, cli: Cli) => request<{ id: string; token: string }>('POST', '/agent-servers', { name, cli }),
 	removeServer: (id: string) => request('DELETE', `/agent-servers/${id}`),
 	findSessions: (serverId: string, query: string) =>

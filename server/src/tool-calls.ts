@@ -345,7 +345,7 @@ export class ToolCalls {
 	}
 }
 
-function replaceOnce(text: string, oldText: string, newText: string) {
+export function replaceOnce(text: string, oldText: string, newText: string) {
 	const at = text.indexOf(oldText)
 	if (at < 0) throw new ToolError(`This passage is not in the page any more, so nothing was changed. Read the page again: ${JSON.stringify(oldText.slice(0, 120))}`)
 	if (text.indexOf(oldText, at + 1) >= 0) throw new ToolError(`This passage appears more than once, so nothing was changed. Include more text around it: ${JSON.stringify(oldText.slice(0, 120))}`)

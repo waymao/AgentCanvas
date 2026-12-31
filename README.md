@@ -93,6 +93,16 @@ Every page is a `.md` file in the board's pages folder. It opens in a window ove
 - **Selected text** gets a bar with headings, lists, bold and links, and with **Comment** and **Ask agent**.
 - **Markdown** shows the text of the file. **History** has earlier versions; edits by one person within ten minutes make one version.
 
+### Use the board from your own terminal
+
+Claude Code, Codex or another MCP program that you run yourself can use the board too, without the agent server:
+
+1. On a board, open **Agents**, choose **Use from a terminal** and make a key.
+2. Run the command it shows, `claude mcp add --transport http … ai-board <address>/mcp --header "Authorization: Bearer <key>"`.
+3. Start Claude Code and ask, for example, "add these results to my board".
+
+It can read and change items, pages and comments on every board that you can open, and take back its own changes with `undo` until the board restarts. Its changes apply directly and carry the name of the key. It cannot start agents by mentioning them, or add images. Remove the key in the same place to end its access.
+
 ### Folders for experiments
 
 Agents can only use folders listed in `~/.config/ai-board/agents.toml`. Restart the agent server after a change.

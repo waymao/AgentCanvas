@@ -1,4 +1,4 @@
-import { type AgentServerView, CLI_NAMES, type Cli, type FoundSession, type Level, type Member, type SessionView } from '@ai-board/shared'
+import { type AccessKeyView, type AgentServerView, CLI_NAMES, type Cli, type FoundSession, type Level, type Member, type SessionView } from '@ai-board/shared'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { api } from './api.ts'
 import { useBoard } from './BoardPage.tsx'
@@ -8,7 +8,7 @@ import { when } from './ThreadPanel.tsx'
 import { useAction } from './useAction.ts'
 
 const LEVELS: Record<Level, string> = { discuss: 'Discuss: board only, no files', read: 'Read: can read the folder', work: 'Work: can change files and run experiments' }
-type View = { at: 'home' } | { at: 'connect' } | { at: 'add'; server: AgentServerView } | { at: 'edit'; id: string }
+type View = { at: 'home' } | { at: 'connect' } | { at: 'terminal' } | { at: 'add'; server: AgentServerView } | { at: 'edit'; id: string }
 
 /** Agent servers and the sessions people talk to. */
 export function AgentsDialog({ onClose }: { onClose(): void }) {
@@ -20,8 +20,9 @@ export function AgentsDialog({ onClose }: { onClose(): void }) {
 	const session = view.at === 'edit' ? agents.sessions.find((s) => s.id === view.id) : undefined
 	return (
 		<dialog ref={dialog} className="wide" aria-label="Agents" onClose={onClose} onKeyDown={(e) => e.stopPropagation()}>
-			<h2>{view.at !== 'home' && <button className="quiet" onClick={() => setView({ at: 'home' })}>‹</button>} {view.at === 'connect' ? 'Connect an agent server' : view.at === 'add' ? `Add a session from ${view.server.name}` : session ? `@${session.name}` : 'Agents'}</h2>
+			<h2>{view.at !== 'home' && <button className="quiet" onClick={() => setView({ at: 'home' })}>‹</button>} {view.at === 'connect' ? 'Connect an agent server' : view.at === 'terminal' ? 'Use the board from your terminal' : view.at === 'add' ? `Add a session from ${view.server.name}` : session ? `@${session.name}` : 'Agents'}</h2>
 			{view.at === 'connect' && <Connect />}
+			{view.at === 'terminal' && <Terminal />}
 			{/* Its folders can arrive after the form was opened. */}
 			{view.at === 'add' && <AddSession server={agents.servers.find((x) => x.id === view.server.id) ?? view.server} onAdded={() => setView({ at: 'home' })} />}
 			{session && <EditSession key={session.id} session={session} onGone={() => setView({ at: 'home' })} />}
@@ -57,11 +58,66 @@ export function AgentsDialog({ onClose }: { onClose(): void }) {
 			<footer>
 				<span className="row">
 					{view.at === 'home' && <button className="primary" onClick={() => setView({ at: 'connect' })}>Connect an agent server</button>}
+					{view.at === 'home' && <button className="quiet" onClick={() => setView({ at: 'terminal' })}>Use from a terminal</button>}
 					{view.at === 'home' && me.role === 'owner' && agents.sessions.length > 0 && <Act onAct={api.stopAll}>Stop all agents</Act>}
 				</span>
 				<button className="quiet" onClick={() => dialog.current?.close()}>Close</button>
 			</footer>
 		</dialog>
+	)
+}
+
+/** Keys for the person's own Claude Code or Codex, which then reach the board over MCP. */
+function Terminal() {
+	const [keys, setKeys] = useState<AccessKeyView[] | null>(null)
+	const [name, setName] = useState('my-claude')
+	const [made, setMade] = useState<{ name: string; token: string } | null>(null)
+	const { busy, error, run } = useAction()
+	const load = () => api.keys().then(setKeys)
+	useEffect(() => void run(load), [])
+	const submit = (e: FormEvent) => {
+		e.preventDefault()
+		void run(async () => {
+			const { token } = await api.addKey(name)
+			setMade({ name, token })
+			await load()
+		})
+	}
+	const url = `${location.origin}/mcp`
+	return (
+		<>
+			{made ? (
+				<section>
+					<p>Run this once in a terminal, then start Claude Code:</p>
+					<pre aria-label="Claude Code command">{`claude mcp add --transport http --scope user ai-board ${url} --header "Authorization: Bearer ${made.token}"`}</pre>
+					<details>
+						<summary className="muted">For Codex instead</summary>
+						<pre>{`export AI_BOARD_KEY=${made.token}\ncodex mcp add ai-board --url ${url} --bearer-token-env-var AI_BOARD_KEY`}</pre>
+						<p className="muted">AI_BOARD_KEY has to be set whenever you start Codex.</p>
+					</details>
+					<p className="muted">The key is shown only once. Whoever has it can read and change every board that you can open.</p>
+					<button type="button" className="quiet" onClick={() => setMade(null)}>Done</button>
+				</section>
+			) : (
+				<form className="stack" onSubmit={submit}>
+					<p>Lets Claude Code, Codex or another MCP program in your terminal read and change your boards, pages and comments. Its work appears under the name you choose here.</p>
+					<label>Name<input value={name} maxLength={40} onChange={(e) => setName(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} required /></label>
+					<button className="primary" disabled={busy}>Make a key</button>
+				</form>
+			)}
+			{error && <p className="error" role="alert">{error}</p>}
+			{!!keys?.length && (
+				<section>
+					<h3>Your keys</h3>
+					<ul className="sessions">
+						{keys.map((k) => (
+							<li key={k.id}><strong>{k.name}</strong> <span className="muted">{k.usedAt ? `used ${when(k.usedAt)}` : 'not used yet'}</span>
+								<span className="row"><Act label={`Remove ${k.name}`} onAct={async () => { await api.removeKey(k.id); await load() }}>Remove</Act></span></li>
+						))}
+					</ul>
+				</section>
+			)}
+		</>
 	)
 }
 

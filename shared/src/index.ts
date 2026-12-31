@@ -377,6 +377,14 @@ export const SavePageRequest = z.object({
 	itemId: z.string().startsWith('shape:').max(200).optional(),
 })
 
+/** A key with which a person's own program, such as Claude Code in a terminal, uses the board over MCP. */
+export interface AccessKeyView {
+	id: string
+	name: string
+	createdAt: number
+	usedAt: number | null
+}
+export const AddKeyRequest = z.object({ name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, 'Use small letters, digits and dashes.') })
 export const AddServerRequest = z.object({ name: z.string().trim().min(1).max(60), cli: z.enum(CLIS) })
 export const AddSessionRequest = z.object({
 	serverId: z.string(),
