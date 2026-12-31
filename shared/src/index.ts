@@ -3,6 +3,7 @@ import { z } from 'zod'
 export const PASSWORD_MIN_LENGTH = 10
 export const COMMENT_MAX_LENGTH = 20_000
 export const ASSET_MAX_BYTES = 20 * 1024 * 1024
+export const PDF_MAX_BYTES = 100 * 1024 * 1024
 /** Photos and videos in pages. */
 export const PAGE_MEDIA_MAX_BYTES = 100 * 1024 * 1024
 /** Files that agents attach, such as model weights. */

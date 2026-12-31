@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@ai-board/shared": "workspace:*",
+    "pdfjs-dist": "^6.5.438",
     "smol-toml": "^1.9.1",
     "tsx": "^4.23.18",
     "zod": "^4.6.7"

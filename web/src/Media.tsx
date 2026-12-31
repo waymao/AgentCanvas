@@ -1,6 +1,8 @@
 import type { Attachment } from '@ai-board/shared'
 import { useEffect, useRef, useState } from 'react'
+import { useBoard } from './BoardPage.tsx'
 import { isVideo } from './Markdown.tsx'
+import { isPdfName } from './pdf.ts'
 import { DownloadIcon, Player } from './Player.tsx'
 
 export interface Media { name: string; url: string; video: boolean }
@@ -14,6 +16,7 @@ export function Files({ files }: { files: Attachment[] }) {
 		return video || f.type.startsWith('image/') ? [{ name: f.name, url: `/api/assets/${f.id}${video ? '?play' : ''}`, video }] : []
 	})
 	const others = files.filter((f) => !isVideo(f.name) && !f.type.startsWith('image/'))
+	const { openPdf } = useBoard()
 	return (
 		<div className="files">
 			{media.map((m, i) => (
@@ -21,7 +24,7 @@ export function Files({ files }: { files: Attachment[] }) {
 					{m.video ? <><video src={`${m.url}#t=0.1`} preload="metadata" muted playsInline tabIndex={-1} /><span className="play" aria-hidden /></> : <img src={m.url} alt={m.name} loading="lazy" />}
 				</button>
 			))}
-			{others.map((f) => <a key={f.id} href={`/api/assets/${f.id}`} download={f.name}>📎 {f.name}</a>)}
+			{others.map((f) => isPdfName(f.name) ? <button key={f.id} type="button" className="file" onClick={() => openPdf({ name: f.name, url: `/api/assets/${f.id}` })}>📕 {f.name}</button> : <a key={f.id} href={`/api/assets/${f.id}`} download={f.name}>📎 {f.name}</a>)}
 			{open !== null && <Preview media={media} start={open} onClose={() => setOpen(null)} />}
 		</div>
 	)

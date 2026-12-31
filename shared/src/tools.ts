@@ -153,10 +153,11 @@ export const TOOLS = {
 		writes: true,
 	},
 	open_file: {
-		description: 'Open a file that a person or another agent attached in this thread. Its id is shown next to its name in the comments.',
+		description: 'Open a file that a person or another agent attached in this thread, or a PDF on the board. The id is shown next to its name in the comments, or as pdf.file by read_board. Of a PDF you get the text; pass page to see one page as a picture, for figures, tables and scans.',
 		args: z.object({
 			id: z.string().min(1).max(100),
 			from: z.number().int().min(0).optional().describe('For long text: the character to start at'),
+			page: z.number().int().min(1).optional().describe('For a PDF: the page to show as a picture'),
 		}),
 		level: 'discuss',
 		writes: false,

@@ -3,8 +3,10 @@ import { type TLShape, useActions, useEditor, useValue } from 'tldraw'
 import { Act, STATUS } from './Cards.tsx'
 import { useBoard } from './BoardPage.tsx'
 import { boundsInView, itemsOf } from './items.ts'
+import { type Pdf, pdfOf } from './pdf.ts'
 
 const BADGE_STEP = 30
+const LINK_STEP = 26
 
 /** Thread badges and the Comment button. Drawn over the canvas, so they are never part of it. */
 export function CanvasThreads() {
@@ -54,30 +56,32 @@ export function CanvasThreads() {
 	)
 }
 
-/** A link under every item that has a Markdown page. */
+/** Links under every item that is a PDF or has a Markdown page. */
 function PageLinks() {
 	const editor = useEditor()
-	const { openPage, agents } = useBoard()
+	const { openPage, openPdf, agents } = useBoard()
 	const links = useValue('page links', () =>
 		editor.getCurrentPageShapes().flatMap((shape) => {
-			const path = shape.meta.page
-			const b = typeof path === 'string' && boundsInView(editor, [shape.id])
+			const path = typeof shape.meta.page === 'string' ? shape.meta.page : null
+			const pdf = pdfOf(shape)
+			const b = (path || pdf) && boundsInView(editor, [shape.id])
 			if (!b || b.maxX < 0 || b.maxY < 0) return []
 			const view = editor.getViewportScreenBounds()
-			return b.x > view.w || b.y > view.h ? [] : [{ id: shape.id, path: path as string, x: b.x, y: b.maxY }]
+			return b.x > view.w || b.y > view.h ? [] : [{ id: shape.id, path, pdf, x: b.x, y: b.maxY }]
 		}), [editor])
-	return links.map(({ id, path, x, y }) => (
-		<button key={id} className="page-link" style={{ transform: `translate(${x}px, ${y + 2}px)` }} title={path}
-			onPointerDown={(e) => editor.markEventAsHandled(e)} onClick={() => openPage(path)}>
-			📄 {agents.pages.find((p) => p.path === path)?.title ?? path}
-		</button>
-	))
+	const link = (key: string, x: number, y: number, title: string, text: string, open: () => void) => (
+		<button key={key} className="page-link" style={{ transform: `translate(${x}px, ${y + 2}px)` }} title={title} onPointerDown={(e) => editor.markEventAsHandled(e)} onClick={open}>{text}</button>
+	)
+	return links.flatMap(({ id, path, pdf, x, y }) => [
+		pdf && link(`${id}-pdf`, x, y, pdf.name, `📕 ${pdf.name}${pdf.pages ? ` · ${pdf.pages} ${pdf.pages === 1 ? 'page' : 'pages'}` : ''}`, () => openPdf(pdf)),
+		path && link(id, x, pdf ? y + LINK_STEP : y, path, `📄 ${agents.pages.find((p) => p.path === path)?.title ?? path}`, () => openPage(path)),
+	])
 }
 
 /** What can be done with the selected items. */
 function SelectionMenu() {
 	const editor = useEditor()
-	const { setPanel, openPage, agents, threads } = useBoard()
+	const { setPanel, openPage, openPdf, agents, threads } = useBoard()
 	const comment = useActions()['comment-on-selection']
 	const spot = useValue(
 		'selection menu',
@@ -90,8 +94,8 @@ function SelectionMenu() {
 			const only: TLShape | null = editor.getOnlySelectedShape()
 			// Kept clear of the top menus and the bottom toolbar when the selection is larger than the view.
 			return {
-				x: clamp(b.midX, 170, view.w - 170), y: clamp(b.maxY + (only?.meta.page ? 32 : 16), 60, view.h - 110), shapeIds,
-				only: only && { id: only.id, page: only.meta.page as string | undefined, text: editor.getShapeUtil(only).getText(only) ?? '' },
+				x: clamp(b.midX, 170, view.w - 170), y: clamp(b.maxY + 16 + (only?.meta.page ? 16 : 0) + (only?.meta.pdf ? (only.meta.page ? LINK_STEP : 16) : 0), 60, view.h - 110), shapeIds,
+				only: only && { id: only.id, page: only.meta.page as string | undefined, pdf: pdfOf(only) as Pdf | null, text: editor.getShapeUtil(only).getText(only) ?? '' },
 			}
 		},
 		[editor]
@@ -108,6 +112,7 @@ function SelectionMenu() {
 				}}>Send to @{asked.join(', @')}</Act>
 			)}
 			<button onClick={() => comment?.onSelect('unknown')}>Comment <kbd>C</kbd></button>
+			{only?.pdf && <button onClick={() => openPdf(only.pdf!)}>Open PDF</button>}
 			{only && (only.page
 				? <button onClick={() => openPage(only.page!)}>Open page</button>
 				: <button onClick={() => setPanel({ at: 'new-page', itemId: only.id, suggested: slug(only.text) })}>Add details</button>)}

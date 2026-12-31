@@ -206,9 +206,9 @@ export class AgentServer {
 
 	private async open(run: AgentRun, received: string | null, raw: unknown): Promise<ToolResult> {
 		const parsed = TOOLS.open_file.args.safeParse(raw)
-		if (!parsed.success) return { text: 'Wrong arguments. Expected: {"id": the id shown next to the file in the thread, "from"?: number}', error: true }
-		const { id, from } = parsed.data
-		return openFile(id, await this.board.download(`/runs/${run.id}/files/${encodeURIComponent(id)}`), from ?? 0, received)
+		if (!parsed.success) return { text: 'Wrong arguments. Expected: {"id": the id shown next to the file in the thread, "from"?: number, "page"?: number}', error: true }
+		const { id, ...part } = parsed.data
+		return openFile(id, await this.board.download(`/runs/${run.id}/files/${encodeURIComponent(id)}`), part, received)
 	}
 
 	private async attach(run: AgentRun, folder: WorkFolder | null, raw: unknown): Promise<ToolResult> {

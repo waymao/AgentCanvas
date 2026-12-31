@@ -3,6 +3,7 @@ import { getAssetUrlsByImport } from '@tldraw/assets/imports.vite'
 import { useSync } from '@tldraw/sync'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import {
+	DefaultImageToolbar,
 	atom,
 	computed,
 	createCachedUserResolve,
@@ -27,6 +28,8 @@ import { ApiError, api } from './api.ts'
 import { AccountMenu } from './AccountMenu.tsx'
 import { AgentsDialog } from './AgentsDialog.tsx'
 import { AgentView } from './AgentView.tsx'
+import { addPdfs, BoardImageUtil, chooseMedia, handlePdfs, type Pdf, pdfOf } from './pdf.ts'
+import { PdfView } from './PdfView.tsx'
 import { BoardsMenu } from './BoardsMenu.tsx'
 import { CanvasThreads } from './CanvasThreads.tsx'
 import { itemsOf, showItems } from './items.ts'
@@ -56,6 +59,7 @@ interface BoardContext {
 	setPanel(panel: Panel): void
 	agents: AgentStore
 	openAgents(): void
+	openPdf(pdf: Pdf): void
 	/** Shows what an agent is doing: in one turn, or in its newest. */
 	inspect(sessionId: string, runId?: string): void
 	/** The Markdown page in the window over the board. */
@@ -78,6 +82,7 @@ const assetStore: TLAssetStore = {
 	},
 }
 
+const shapeUtils = [BoardImageUtil]
 const components: TLComponents = {
 	InFrontOfTheCanvas: CanvasThreads,
 	TopPanel: () => {
@@ -98,6 +103,12 @@ const components: TLComponents = {
 			<TldrawUiMenuActionItem actionId="duplicate" />
 		</DefaultQuickActions>
 	),
+	// Replacing, cropping and downloading would only be about the picture of the first page.
+	ImageToolbar: (props) => {
+		const editor = useEditor()
+		const onPdf = useValue('on a PDF', () => pdfOf(editor.getOnlySelectedShape()) !== null, [editor])
+		return onPdf ? null : <DefaultImageToolbar {...props} />
+	},
 	// Names and colors belong to accounts, so the people menu shows them but cannot edit them.
 	UserPresenceEditor: null,
 	PeopleMenuFacePile: ({ userIds }) => {
@@ -135,6 +146,15 @@ export function BoardPage({ me, board, refreshBoards, onSignedOut }: Props) {
 	const threads = useThreads(board.id)
 	const agents = useAgents(board.id)
 	const [agentsOpen, setAgentsOpen] = useState(false)
+	const [pdf, setPdf] = useState<Pdf | null>(null)
+	/** PDFs on their way to the board, and what went wrong with others. */
+	const [adding, setAdding] = useState(0)
+	const [notAdded, setNotAdded] = useState<string[]>([])
+	useEffect(() => {
+		const open = (e: Event) => setPdf((e as CustomEvent<Pdf>).detail)
+		addEventListener('board-open-pdf', open)
+		return () => removeEventListener('board-open-pdf', open)
+	}, [])
 	const [inspected, setInspected] = useState<{ sessionId: string; runId: string | null } | null>(null)
 	const [page, setPage] = useState<string | null>(null)
 	const [pageVersion, setPageVersion] = useState(0)
@@ -176,7 +196,9 @@ export function BoardPage({ me, board, refreshBoards, onSignedOut }: Props) {
 						if (shapeIds.length) setPanel({ at: 'new', shapeIds })
 					},
 				},
+				'insert-media': { ...actions['insert-media']!, onSelect: () => chooseMedia(editor) },
 			}),
+			tools: (editor, tools) => ({ ...tools, asset: { ...tools.asset!, label: 'Photo, video or PDF', onSelect: () => chooseMedia(editor) } }),
 		}),
 		[]
 	)
@@ -206,6 +228,7 @@ export function BoardPage({ me, board, refreshBoards, onSignedOut }: Props) {
 		() => ({
 			me, board, refreshBoards, threads, panel, setPanel, onSignedOut, agents, pageVersion,
 			openAgents: () => setAgentsOpen(true),
+			openPdf: setPdf,
 			inspect: (sessionId: string, runId?: string) => setInspected({ sessionId, runId: runId ?? null }),
 			openPage: (path: string | null) => {
 				setPage(path)
@@ -237,11 +260,19 @@ export function BoardPage({ me, board, refreshBoards, onSignedOut }: Props) {
 						store={store}
 						assetUrls={assetUrls}
 						components={components}
+						shapeUtils={shapeUtils}
 						overrides={overrides}
 						maxAssetSize={ASSET_MAX_BYTES}
 						licenseKey={import.meta.env.VITE_TLDRAW_LICENSE_KEY as string | undefined}
 						onMount={(e) => {
 							setEditor(e)
+							handlePdfs(e, (files, point) => {
+								setAdding((n) => n + files.length)
+								void addPdfs(e, files, point).then((problems) => {
+									setAdding((n) => n - files.length)
+									if (problems.length) setNotAdded(problems)
+								})
+							})
 							return () => setEditor(null)
 						}}
 					/>
@@ -250,6 +281,9 @@ export function BoardPage({ me, board, refreshBoards, onSignedOut }: Props) {
 				{panel.at !== 'closed' && editor && <ThreadPanel editor={editor} problem={problem} onRetry={load} />}
 				{newBuild && <p className="new-build" role="status">The board was updated. <button className="primary" onClick={() => location.reload()}>Reload</button></p>}
 				{agentsOpen && <AgentsDialog onClose={() => setAgentsOpen(false)} />}
+				{adding > 0 && <p className="new-build problem" role="status">Adding {adding === 1 ? 'the PDF' : `${adding} PDFs`}…</p>}
+				{notAdded.length > 0 && <div className="new-build problem" role="alert">{notAdded.map((p) => <span key={p}>{p}</span>)}<button className="quiet" onClick={() => setNotAdded([])}>OK</button></div>}
+				{pdf && <PdfView pdf={pdf} onClose={() => setPdf(null)} />}
 				{inspected && <AgentView {...inspected} onClose={() => setInspected(null)} />}
 			</div>
 		</Context.Provider>

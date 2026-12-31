@@ -9,7 +9,7 @@ const MEDIA = new Set([
 ])
 const BY_EXTENSION: Record<string, string> = {
 	'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml',
-	'.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime',
+	'.pdf': 'application/pdf', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime',
 }
 
 export const typeOf = (name: string) => BY_EXTENSION[extname(name).toLowerCase()] ?? 'application/octet-stream'
@@ -24,6 +24,11 @@ export class Assets {
 	async saveMedia(type: string | undefined, data: Buffer) {
 		if (!type || !MEDIA.has(type)) throw new HttpError(415, 'Only images and videos can be added to the board.')
 		return this.save(type, data)
+	}
+
+	async savePdf(data: Buffer) {
+		if (!data.subarray(0, 1024).includes('%PDF-')) throw new HttpError(415, 'That file is not a PDF.')
+		return this.save('application/pdf', data)
 	}
 
 	/** Any kind of file. Everything except pictures and videos is only ever offered as a download. */

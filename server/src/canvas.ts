@@ -96,7 +96,7 @@ export class Canvas {
 		return JSON.stringify({
 			id: shape.id,
 			v: this.versions.get(shape.id),
-			type: shape.type === 'geo' ? p.geo : shape.type,
+			type: shape.meta.pdf ? 'pdf' : shape.type === 'geo' ? p.geo : shape.type,
 			text: textOf(shape) || undefined,
 			...round(this.geometry.bounds(shape)),
 			color: p.color,
@@ -104,6 +104,7 @@ export class Canvas {
 			from: end('start'),
 			to: end('end'),
 			page: shape.meta.page,
+			pdf: shape.meta.pdf,
 			by: typeof shape.meta.createdBy === 'string' ? nameOf(shape.meta.createdBy) : undefined,
 		})
 	}

@@ -52,6 +52,7 @@ export const api = {
 	logout: () => request('POST', '/logout'),
 	members: () => request<{ members: Member[] }>('GET', '/members').then((r) => r.members),
 	createInvite: () => request<{ token: string }>('POST', '/invites').then((r) => r.token),
+	uploadPdf: (file: File) => request<{ id: string }>('POST', '/pdfs', new Blob([file], { type: 'application/pdf' })).then((r) => r.id),
 	uploadAsset: (file: File) => request<{ id: string }>('POST', '/assets', file).then((r) => r.id),
 	threads: (boardId: string) => request<{ threads: Thread[] }>('GET', threads(boardId)).then((r) => r.threads),
 	createThread: (boardId: string, thread: z.input<typeof CreateThreadRequest>) =>

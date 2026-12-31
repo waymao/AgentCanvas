@@ -2,7 +2,7 @@ import { createReadStream, existsSync, unwatchFile, watchFile } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import {
-	AcceptInviteRequest, AddCommentRequest, AddServerRequest, AddSessionRequest, AGENT_FILE_MAX_BYTES, AnswerRequest, ASSET_MAX_BYTES, BeatRequest, ClaimRequest,
+	AcceptInviteRequest, AddCommentRequest, AddServerRequest, AddSessionRequest, AGENT_FILE_MAX_BYTES, AnswerRequest, ASSET_MAX_BYTES, BeatRequest, PDF_MAX_BYTES, ClaimRequest,
 	CompleteRequest, CreateBoardRequest, CreateThreadRequest, DebateAction, FoundSessionsRequest, JobUpdate, LoginRequest, type Member, RunAction,
 	MergeRequest, SavePageRequest, StartDebateRequest, SuggestionAction, ToolCallRequest, UpdateBoardRequest, UpdateSessionRequest, UpdateThreadRequest, PAGE_MEDIA_MAX_BYTES,
 } from '@ai-board/shared'
@@ -65,6 +65,7 @@ export async function buildApp(config: Config) {
 	await app.register(websocket, { options: { maxPayload: 8 * 1024 * 1024 } })
 	const raw = { parseAs: 'buffer', bodyLimit: ASSET_MAX_BYTES } as const
 	app.addContentTypeParser(/^(image|video)\//, raw, (_req, body, done) => done(null, body))
+	app.addContentTypeParser('application/pdf', raw, (_req, body, done) => done(null, body))
 	app.addContentTypeParser('application/octet-stream', raw, (_req, body, done) => done(null, body))
 
 	app.setErrorHandler((error: Error & { statusCode?: number }, req, reply) => {
@@ -171,6 +172,7 @@ export async function buildApp(config: Config) {
 	app.post('/api/assets', { bodyLimit: ASSET_MAX_BYTES }, async (req) => ({
 		id: await assets.saveMedia(req.headers['content-type']?.split(';')[0], Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0)),
 	}))
+	app.post('/api/pdfs', { bodyLimit: PDF_MAX_BYTES }, async (req) => ({ id: await assets.savePdf(Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0)) }))
 	const sendFile = (reply: FastifyReply, type: string) => {
 		const media = /^(image|video)\//.test(type)
 		if (!media) reply.header('Content-Disposition', 'attachment')
@@ -411,12 +413,19 @@ export async function buildApp(config: Config) {
 		exec(db, 'INSERT INTO files (id, run_id, name, type, size, w, h) VALUES (?, ?, ?, ?, ?, ?, ?)', file.id, run.id, name, file.type, data.length, file.w, file.h)
 		return { id: file.id }
 	})
+	const pdfOnBoard = async (threadId: string, id: string) => {
+		type Pdf = { file?: unknown; name?: unknown }
+		const shape = new Canvas(runs.boardOf(threadId)).shapes().find((s) => (s.meta.pdf as Pdf | undefined)?.file === id)
+		// People's browsers write this field, so it opens nothing but PDFs.
+		if (!shape || (await assets.find(id)).type !== 'application/pdf') return undefined
+		return { id, name: String((shape.meta.pdf as Pdf).name ?? 'file.pdf'), author: typeof shape.meta.createdBy === 'string' ? runs.names()(shape.meta.createdBy) : 'someone on the board' }
+	}
 	app.get('/agent/runs/:id/files/:fileId', async (req, reply) => {
 		const run = runs.active(req.agentServer, param(req, 'id'))
 		if (!runs.toolsFor(run).includes('open_file')) throw new HttpError(403, 'This turn may not open files.')
 		const file = one<{ id: string; name: string; author: string }>(db, `SELECT files.id, files.name, members.name AS author FROM files JOIN comments ON comments.id = comment_id
-			JOIN members ON members.id = author_id WHERE files.id = ? AND thread_id = ?`, param(req, 'fileId'), run.thread_id)
-		if (!file) throw new HttpError(404, 'There is no such file in this thread. Use the id shown next to its name in the comments.')
+			JOIN members ON members.id = author_id WHERE files.id = ? AND thread_id = ?`, param(req, 'fileId'), run.thread_id) ?? await pdfOnBoard(run.thread_id, param(req, 'fileId'))
+		if (!file) throw new HttpError(404, 'There is no such file in this thread or on the board. Use the id shown next to its name in the comments, or pdf.file from read_board.')
 		const { stream, type, size } = await assets.open(file.id)
 		return reply.headers({ 'content-type': type, 'content-length': size, 'x-file-name': encodeURIComponent(file.name), 'x-file-author': encodeURIComponent(file.author) }).send(stream)
 	})

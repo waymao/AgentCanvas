@@ -3,7 +3,7 @@
 //   !read_board {}                calls a tool
 //   !sh touch x                   runs a shell command
 //   !sleep 500, !crash, !fail, !say text, !recall, !show (the last answer)
-// "$name" is replaced by the first id in the last answer, "$v" by its version.
+// "$id" is replaced by the first id in the last answer, "$v" by its version, "$pdf" by its first PDF, "$last" by all of it.
 import { execSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
@@ -85,7 +85,9 @@ for (const [, name, rest] of steps) {
 	} else {
 		const id = /"id":"([^"]+)"/.exec(last)?.[1] ?? ''
 		const v = /"v":(\d+)/.exec(last)?.[1] ?? '0'
-		const args = JSON.parse(rest.replaceAll('$id', id).replaceAll('"$v"', v) || '{}')
+		const pdf = /"pdf":\{"file":"([^"]+)"/.exec(last)?.[1] ?? ''
+		const said = JSON.stringify(last.slice(0, 600)).slice(1, -1)
+		const args = JSON.parse(rest.replaceAll('$id', id).replaceAll('"$v"', v).replaceAll('$pdf', pdf).replaceAll('$last', () => said) || '{}')
 		const step = { id: `s${++count}`, tool: name, args }
 		out({ ...step, state: 'running' })
 		const result = await rpc('tools/call', { name, arguments: args })

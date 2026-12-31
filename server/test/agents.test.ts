@@ -723,3 +723,33 @@ test('the owner of an agent sees each step it takes, and others on the board onl
 	await beat(step('9', 'ok'))
 	expect((await see(ann)).steps).toHaveLength(3)
 })
+
+test('agents open PDFs that are on their board, and nothing else through them', async () => {
+	const { agent } = await Agent.connect(ann, 'helper')
+	const upload = (payload: Buffer) => server.app.inject({ method: 'POST', url: '/api/pdfs', headers: { host: HOST, origin: `http://${HOST}`, cookie: ann.cookie, 'content-type': 'application/pdf' }, payload })
+	expect((await upload(Buffer.from('<script>'))).statusCode).toBe(415)
+	const sent = await upload(Buffer.from('%PDF-1.4 test'))
+	const file = sent.json().id as string
+	const shown = await server.app.inject({ url: `/api/assets/${file}`, headers: { host: HOST, cookie: ann.cookie } })
+	expect(shown.headers).toMatchObject({ 'content-type': 'application/pdf', 'content-disposition': 'attachment' })
+	const other = (await server.app.inject({ method: 'POST', url: '/api/assets', headers: { host: HOST, origin: `http://${HOST}`, cookie: ann.cookie, 'content-type': 'image/png' }, payload: Buffer.from('png') })).json().id as string
+
+	const [a, b] = [note('Paper'), note('Trick')]
+	const attach = (id: string, pdf: object) => {
+		const board = server.boards.get('main')!
+		board.storage.transaction((t) => {
+			const shape = t.get(id) as TLShape
+			t.set(id, { ...shape, meta: { ...shape.meta, pdf } } as TLShape)
+		})
+	}
+	attach(a, { file, name: 'paper.pdf', pages: 3 })
+	attach(b, { file: other, name: 'x.pdf', pages: 1 })
+	await ann.ask([a], '@helper read it')
+	const run = (await agent.claim())!
+	expect(run.prompt).toContain(`"pdf":{"file":"${file}","name":"paper.pdf","pages":3}`)
+	const get = (id: string) => server.app.inject({ url: `/agent/runs/${run.id}/files/${id}`, headers: { authorization: `Bearer ${agent.token}` } })
+	const got = await get(file)
+	expect([got.statusCode, got.body, got.headers['x-file-name']]).toEqual([200, '%PDF-1.4 test', 'paper.pdf'])
+	expect((await get(other)).statusCode).toBe(404)
+	expect((await get('00000000-0000-4000-8000-000000000000')).statusCode).toBe(404)
+})
