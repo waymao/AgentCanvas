@@ -1,0 +1,24 @@
+{
+  "name": "ai-board",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter ./server --filter ./web dev",
+    "build": "pnpm --filter ./web build",
+    "start": "pnpm --filter ./server start",
+    "typecheck": "pnpm -r --parallel typecheck",
+    "test": "pnpm --parallel --filter ./server --filter ./agent test",
+    "test:e2e": "playwright test",
+    "agent": "pnpm --silent --filter ./agent agent",
+    "test:real": "REAL_CLIS=1 playwright test real-clis"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "^22.18.0",
+    "typescript": "^5.9.0"
+  }
+}

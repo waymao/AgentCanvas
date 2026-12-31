@@ -1,0 +1,116 @@
+import { z } from 'zod'
+import type { Cli, FoundSession, Level } from './index.ts'
+
+// What the board and an agent server say to each other. The agent server always calls the board.
+
+/** One CLI turn, ready to run. */
+export interface AgentRun {
+	id: string
+	session: {
+		id: string
+		name: string
+		/** The CLI's own session to resume, or null to start one. */
+		cliSessionId: string | null
+		/** Resume into a copy and leave the original untouched. */
+		fork: boolean
+		folder: string | null
+		model: string | null
+	}
+	level: Level
+	workspace: string | null
+	threadId: string
+	threadNumber: number
+	prompt: string
+	tools: string[]
+	maxMinutes: number
+}
+
+export interface AgentJob {
+	agentName: string
+	id: string
+	threadId: string
+	threadNumber: number
+	workspace: string
+	command: string
+	gpu: boolean
+	hours: number
+}
+
+export type Work = { type: 'run'; run: AgentRun } | { type: 'find-sessions'; requestId: string; query: string }
+
+export const ClaimRequest = z.object({
+	version: z.string().max(200),
+	problem: z.string().max(2000).nullable(),
+	workspaces: z
+		.array(z.object({ name: z.string(), git: z.boolean(), gpu: z.boolean(), network: z.boolean(), maxHours: z.number() }))
+		.max(200),
+	/** Runs this agent server is working on. Any other run of its that the board thinks is running was lost. */
+	running: z.array(z.string()).max(100),
+	/** Jobs it is looking after. */
+	jobs: z.array(z.string().max(100)).max(1000).default([]),
+	/** False while it is at its limit; it still answers other requests. */
+	hasRoom: z.boolean(),
+	waitMs: z.number().int().min(0).max(30_000).default(25_000),
+})
+
+export const BeatRequest = z.object({
+	progress: z.array(z.string().max(500)).max(50).default([]),
+	cliSessionId: z.string().max(200).nullish(),
+})
+export interface BeatResponse {
+	stop: boolean
+}
+
+export const Diff = z.object({
+	branch: z.string().max(200),
+	workspace: z.string().max(200),
+	stat: z.string().max(20_000),
+	patch: z.string().max(300_000),
+})
+
+export const CompleteRequest = z.object({
+	outcome: z.enum(['done', 'failed', 'cancelled']),
+	final: z.string().max(200_000).default(''),
+	error: z.string().max(4000).nullish(),
+	cliSessionId: z.string().max(200).nullish(),
+	diff: Diff.nullish(),
+})
+
+export const FoundSessionsRequest = z.object({
+	requestId: z.string(),
+	error: z.string().max(1000).nullish(),
+	sessions: z
+		.array(
+			z.object({
+				id: z.string(),
+				title: z.string().max(300),
+				folder: z.string().max(1000).nullable(),
+				workspace: z.string().nullish(),
+				updatedAt: z.number(),
+				active: z.boolean(),
+			}) satisfies z.ZodType<FoundSession>
+		)
+		.max(200),
+})
+
+export const ToolCallRequest = z.object({ callId: z.string().min(1).max(100), args: z.unknown() })
+export interface ToolResult {
+	text: string
+	/** Base64 PNG. */
+	image?: string
+	error?: boolean
+	/** Set by start_job: what the agent server must now start. */
+	job?: AgentJob
+}
+
+export const JobUpdate = z.object({
+	state: z.enum(['queued', 'running', 'done', 'failed', 'stopped', 'lost']),
+	exitCode: z.number().int().nullable().default(null),
+	commit: z.string().max(100).nullable().default(null),
+	log: z.string().max(100_000).default(''),
+	startedAt: z.number().nullable().default(null),
+	endedAt: z.number().nullable().default(null),
+	diff: Diff.nullish(),
+})
+
+export type { Cli }

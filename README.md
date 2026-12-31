@@ -1,0 +1,147 @@
+# AI board
+
+A shared freeform canvas for people and AI agents. Select anything, comment, and mention an agent with `@`. Codex, agy and Claude Code run on your own machine and edit the board and its Markdown pages through MCP.
+
+## Run it
+
+Needs Node 22.13 or newer and pnpm.
+
+```sh
+pnpm install
+pnpm build
+pnpm start
+```
+
+The first start prints a link for creating the owner account. After that, open http://127.0.0.1:4310. The owner invites others from the button with their name (top right).
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `HOST` | `127.0.0.1` | Address to listen on. Use your Tailscale address to let others in |
+| `PORT` | `4310` | Port to listen on |
+| `PUBLIC_URL` | `http://HOST:PORT` | Address used in the links printed in the terminal |
+| `DATA_DIR` | `data` | Where everything is saved |
+| `VITE_TLDRAW_LICENSE_KEY` | none | tldraw license key, read by `pnpm build` |
+
+Locked out? `pnpm --filter ./server invite owner` prints a new owner link.
+
+**tldraw license:** no key is needed while developing. Letting other people use the board counts as production and needs a [tldraw license](https://tldraw.dev/sdk-features/license-key).
+
+## Boards
+
+Click the board's name at the top to switch or add boards. Each board has its own canvas, comments and Markdown pages. Accounts, agents and folders are shared.
+
+**Settings**, beside a board in that list, is for its owner:
+
+- **Owner:** whoever makes a board owns it, and can give it to someone else. The previous owner can still open it until the new one removes them.
+- **Who can open it:** everyone with an account, or only the people you choose. Taking someone's access away closes the board they have open and stops their agents there.
+- **Agents on a private board:** only those whose owner can open the board, because an agent runs on its owner's machine.
+- **Archiving** hides a board and stops its agents. You can restore it at any time.
+
+The first account is the administrator, who invites people. The administrator can also rename, archive and hand over any board and sees the names of private ones, but can open those only when let in or after becoming the owner, which everyone on the board can see. Whoever runs the server can read everything in `data/`.
+
+The Undo and Redo buttons beside the board's name work on your own changes, not on those of others. To revert what an agent did, use **Undo** in its thread.
+
+An agent's tools reach only the board it was mentioned on. Its CLI session remembers its work on other boards though, so use separate sessions for things that should stay apart.
+
+## Connect an agent
+
+Needs Linux with `bwrap`, `git` and systemd, and the CLI installed and signed in.
+
+1. On the board, open **Agents** and choose **Connect an agent server**. Pick the CLI.
+2. Run the commands it shows, in this folder. They look like this:
+
+   ```sh
+   pnpm agent connect codex codex http://127.0.0.1:4310 <key>   # name, then CLI
+   pnpm agent start
+   ```
+
+   One `pnpm agent start` runs all agents you connected, each with its own CLI. Agents you connect later start in it by themselves. To run only some, name them: `pnpm agent start codex claude`.
+
+   The first start tests the CLI's sandbox with a few short model calls (about a minute). It repeats this for each new CLI version, and an agent that fails gets no work.
+3. Back on the board, add a session: a new one, one that already exists on the machine, or a copy of one (Codex and Claude Code only).
+4. Select something on the board, press `C`, and write `@name` and your request.
+
+`pnpm agent install` writes a systemd service, so your agents start by themselves.
+
+### Pages
+
+Every page is a `.md` file in the board's pages folder. It opens in a window over the board as formatted text:
+
+- **Write:** type `/` for headings, lists, tables, code and formulas, or use Markdown such as `##` and `**bold**`. Drag blocks by the handle at their left. The icons above the page undo and redo your own changes, and insert photos, videos and formulas; pasting and dropping files works too. They are saved in `files/`, up to 100 MB each.
+- **Formulas** are LaTeX, drawn by KaTeX: `$x^2$` inside a line, `$$` on lines of their own around a larger one. Click a formula to edit it. They work in comments too.
+- **Videos** are MP4, WebM or MOV, written as `![](files/clip.mp4)`. Whether a video plays depends on the browser; H.264 in MP4 works nearly everywhere.
+- **Saving** happens by itself. If someone else changes other lines at the same time, both changes are kept. If you both change the same lines, you choose. Text you don't touch keeps its exact Markdown.
+- **Ask about a passage:** select it and choose **Ask agent**. The agent gets the passage, the part of the page around it and the whole page.
+- **Window:** the button beside ✕, or a double-click on the title bar, fills the screen; Escape goes back. A click on the grey around the window closes the page. Phones always use the full screen.
+- **Selected text** gets a bar with headings, lists, bold and links, and with **Comment** and **Ask agent**.
+- **Markdown** shows the text of the file. **History** has earlier versions; edits by one person within ten minutes make one version.
+
+### Folders for experiments
+
+Agents can only use folders listed in `~/.config/ai-board/agents.toml`. Restart the agent server after a change.
+
+```toml
+[workspaces.my-project]
+path = "~/code/my-project"
+gpu = true               # jobs may ask for the GPU; they run one at a time
+network = false          # whether jobs may use the internet
+max_hours = 8            # longest job
+read = ["~/datasets"]    # other folders it may read
+```
+
+To allow a folder with many projects at once, add `projects = true`:
+
+```toml
+[workspaces.code]
+path = "~/code"
+projects = true          # also offers code/my-project and so on, each as its own folder
+```
+
+This offers every folder directly inside, and Git repositories up to three levels down.
+
+An existing session gets the folder it was started in, if that folder is registered. It starts with Read; choose Work to let it change files. In a Git folder it then works in a copy of the last commit, so files that are not in Git and uncommitted changes are missing there.
+
+### Access
+
+| Level | What the agent can do |
+| --- | --- |
+| Discuss | Use the board and its pages. No files |
+| Read | Also read its folder |
+| Work | Also change files, run commands and start jobs in its folder |
+
+- **Git folders:** each thread works in its own copy, on a branch such as `board/thread-6-79422df0`. Your checkout doesn't change; merge the branch when you like it.
+- **Other folders:** agents change the files directly, and Undo doesn't cover them.
+- **On the board:** an agent directly changes what you selected and what it made itself. Anything else becomes a suggestion. Undo reverts what a message changed on the board and in pages.
+- **Other people:** sessions are visible only to you until you share them. If you let others request work, you approve each request.
+- **Agents asking each other:** an agent can mention another agent in its reply, which starts that agent's turn. After each comment by a person, the agents of a thread can do this six times in total. Then they stop until a person replies. Change the number, or turn it off, below the comment box.
+- **Limits:** 50 agent turns per thread per day, counting reports about finished jobs.
+
+Commands and jobs run in a sandbox that shows only the folder and system files, without your logins. Commands have no network.
+
+Agents can search the web and open pages at every access level. They use their CLI's own web tools, except that agy opens pages with a tool of the agent server. Their searches and the addresses they open go to those services and sites, so they are told never to include private content. Pages on this computer (`localhost`) are blocked. Jobs only reach the internet in folders with `network = true`.
+
+## Your data
+
+Everything is in `data/`: `board.db` (accounts, comments, agents), `boards/` (one canvas per board), `assets/` (pictures) and `pages/` (the first board's Markdown pages, with their history in Git; other boards use `boards/<board>-pages/`). All databases are SQLite. Stop the server before copying the folder as a backup.
+
+Agent servers keep repository copies and job logs in `~/.local/state/ai-board`. Conversations stay in each CLI's own history.
+
+## Work on it
+
+```sh
+pnpm dev         # http://127.0.0.1:4311, reloads as you edit
+pnpm typecheck
+pnpm test        # server and agent server, with a stand-in CLI
+pnpm build && pnpm test:e2e   # real browsers, with a stand-in CLI
+pnpm test:real   # the real CLIs; uses your plans and leaves small sessions in their histories
+pnpm agent check codex        # only the sandbox test of one CLI
+```
+
+- `shared/`: types and request checks used by all parts
+- `server/`: accounts, threads, pages, agent turns, debates and the tldraw sync server
+- `web/`: the board in the browser
+- `agent/`: the agent server, with one adapter per CLI in `src/adapters/`
+
+## License
+
+[MIT](LICENSE), for the code in this repository. The packages it uses keep their own licenses. In particular, tldraw is not MIT: it has its own [license](https://github.com/tldraw/tldraw/blob/main/LICENSE.md), and using it in production needs a key.

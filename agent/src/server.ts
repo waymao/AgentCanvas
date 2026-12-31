@@ -1,0 +1,170 @@
+import { randomUUID } from 'node:crypto'
+import { existsSync, realpathSync, statSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { basename, resolve, sep } from 'node:path'
+import {
+	type AgentRun, ASSET_MAX_BYTES, type BeatResponse, type ClaimRequest, type CompleteRequest, TOOLS, type ToolResult, type Work,
+} from '@ai-board/shared'
+import type { z } from 'zod'
+import type { Adapter } from './adapters/adapter.ts'
+import { BoardClient, BoardError } from './board.ts'
+import { type AgentConfig, workspaceInfo, workspaceOf } from './config.ts'
+import { changes, readOnly, type WorkFolder, writable } from './folders.ts'
+import { Jobs } from './jobs.ts'
+import { runTurn, type TurnOptions } from './turn.ts'
+
+const BEAT_MS = Number(process.env.AI_BOARD_BEAT_MS || 2000)
+/** Tools that give the person an answer. */
+const ANSWERS = ['reply', 'ask', 'submit_position']
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/** Takes work from the board and runs it with one CLI. */
+export class AgentServer {
+	private readonly config: AgentConfig
+	private readonly adapter: Adapter
+	private readonly board: BoardClient
+	private readonly jobs: Jobs
+	private readonly running = new Map<string, AbortController>()
+	private stopping = false
+	version = ''
+	/** Why this server may not take work. Shown in the board's settings. */
+	problem: string | null = null
+
+	constructor(config: AgentConfig, adapter: Adapter) {
+		this.config = config
+		this.adapter = adapter
+		this.board = new BoardClient(config)
+		this.jobs = new Jobs(config, this.board)
+	}
+
+	async start() {
+		const ticker = setInterval(() => void this.jobs.tick(), BEAT_MS)
+		let connected: boolean | null = null
+		while (!this.stopping) {
+			const request: z.input<typeof ClaimRequest> = {
+				version: this.version, problem: this.problem, running: [...this.running.keys()], jobs: this.jobs.ids(), hasRoom: this.running.size < this.config.parallel,
+				workspaces: [...this.config.workspaces.values()].map(workspaceInfo),
+				// The first answer comes at once, to show that the connection works. While busy, come back
+				// soon, so a free place is used quickly.
+				waitMs: !connected ? 0 : this.running.size ? 2000 : 25_000,
+			}
+			try {
+				const { work } = await this.board.post<{ work: Work | null }>('/claim', request, 40_000)
+				if (connected !== true) console.log(`${this.config.name}: Connected to ${this.config.board}`)
+				connected = true
+				if (work?.type === 'run') void this.run(work.run)
+				else if (work) void this.find(work.requestId, work.query)
+			} catch (e) {
+				if (connected !== false) console.error(`${this.config.name}: ${(e as Error).message}`)
+				connected = false
+				await sleep(e instanceof BoardError && e.status === 401 ? 15_000 : 2000)
+			}
+		}
+		clearInterval(ticker)
+	}
+
+	stop() {
+		this.stopping = true
+	}
+
+	private async find(requestId: string, query: string) {
+		const result = await this.adapter.findSessions(query).then(
+			(sessions) => ({ sessions: sessions.map((s) => ({ ...s, workspace: workspaceOf(this.config.workspaces, s.folder) })), error: null }),
+			(e: Error) => ({ sessions: [], error: `Could not list the sessions: ${e.message}`.slice(0, 1000) })
+		)
+		await this.board.post('/found-sessions', { requestId, ...result }).catch((e) => console.error(e.message))
+	}
+
+	private async run(run: AgentRun) {
+		const stop = new AbortController()
+		this.running.set(run.id, stop)
+		console.log(`#${run.threadNumber} @${run.session.name}: started`)
+		let progress: string[] = []
+		let sessionId: string | null = null
+		const beat = setInterval(async () => {
+			const lines = progress
+			progress = []
+			try {
+				const answer = await this.board.post<BeatResponse>(`/runs/${run.id}/beat`, { progress: lines, cliSessionId: sessionId })
+				if (answer.stop) stop.abort()
+			} catch {
+				progress = [...lines, ...progress].slice(-20) // Try again with the next one.
+			}
+		}, BEAT_MS)
+
+		let result: z.input<typeof CompleteRequest>
+		try {
+			const folder = await this.folder(run)
+			let answered = false
+			const options: TurnOptions = {
+				name: run.session.name, prompt: this.whereabouts(run, folder) + run.prompt, cliSessionId: run.session.cliSessionId, fork: run.session.fork, sessionFolder: run.session.folder, model: run.session.model,
+				level: run.level, folder, tools: run.tools, maxMinutes: run.maxMinutes, stop: stop.signal,
+				call: async (name, args) => {
+					const answer = await this.call(run, folder, name, args)
+					if (ANSWERS.includes(name) && !answer.error) answered = true
+					return answer
+				},
+				onProgress: (line) => progress.push(line.slice(0, 500)),
+			}
+			let out = await runTurn(this.adapter, options)
+			if (!out.error && !answered && !out.final.trim() && out.cliSessionId && !stop.signal.aborted) {
+				// Models sometimes stop without a word. One reminder is usually enough.
+				const tool = run.tools.includes('submit_position') ? 'submit_position' : 'reply'
+				out = await runTurn(this.adapter, { ...options, prompt: `You stopped without answering. Finish what is left, then call the board tool ${tool} once.`, cliSessionId: out.cliSessionId, fork: false })
+			}
+			sessionId = out.cliSessionId
+			const workspace = run.level === 'work' ? this.config.workspaces.get(run.workspace!) : undefined
+			const diff = workspace && folder ? await changes(workspace, folder) : null
+			result = {
+				outcome: stop.signal.aborted ? 'cancelled' : out.error ? 'failed' : 'done',
+				final: out.final.slice(0, 200_000), error: out.error?.slice(0, 4000), cliSessionId: out.cliSessionId, diff,
+			}
+		} catch (e) {
+			result = { outcome: 'failed', error: (e as Error).message.slice(0, 4000) }
+		}
+		clearInterval(beat)
+		// The board ignores a second report of the same turn, so this is safe to repeat.
+		await this.board.postSafely(`/runs/${run.id}/complete`, result).catch((e) => console.error(e.message))
+		this.running.delete(run.id)
+		console.log(`#${run.threadNumber} @${run.session.name}: ${result.outcome}${result.error ? ` (${result.error.split('\n')[0]})` : ''}`)
+	}
+
+	/** A session can remember the real path of a Git folder, but it works in a copy that is somewhere else. */
+	private whereabouts(run: AgentRun, folder: WorkFolder | null) {
+		const real = this.config.workspaces.get(run.workspace ?? '')?.path
+		if (!folder?.branch || !real) return ''
+		return `## Where your folder is\nIn this thread, ${real} is not available. Your own copy of it is ${folder.path}, on the branch ${folder.branch.name}. Use that path instead wherever you remember the old one. The copy holds what was committed: files that are not in Git and changes that were not committed are missing from it.\n\n`
+	}
+
+	private async folder(run: AgentRun): Promise<WorkFolder | null> {
+		if (run.level === 'discuss') return null
+		const workspace = this.config.workspaces.get(run.workspace ?? '')
+		if (!workspace) throw new Error(`The folder ${run.workspace} is not registered on this machine.`)
+		return run.level === 'work' ? writable(workspace, { id: run.threadId, number: run.threadNumber }) : readOnly(workspace)
+	}
+
+	/** Passes a tool call to the board. Its id stays the same when it has to be sent again. */
+	private async call(run: AgentRun, folder: WorkFolder | null, name: string, args: unknown): Promise<ToolResult> {
+		if (!run.tools.includes(name)) return { text: `The tool ${name} is not available in this turn.`, error: true }
+		try {
+			if (name === 'attach_file') return await this.attach(run, folder, args)
+			const result = await this.board.postSafely<ToolResult>(`/runs/${run.id}/tools/${name}`, { callId: randomUUID(), args }, { giveUpAfterMs: 60_000, timeoutMs: 60_000 })
+			if (result.job) await this.jobs.add(result.job)
+			return result
+		} catch (e) {
+			return { text: (e as Error).message, error: true }
+		}
+	}
+
+	private async attach(run: AgentRun, folder: WorkFolder | null, raw: unknown): Promise<ToolResult> {
+		const parsed = TOOLS.attach_file.args.safeParse(raw)
+		if (!parsed.success || !folder) return { text: 'Give path: a file in your folder.', error: true }
+		const path = resolve(folder.path, parsed.data.path)
+		// Checked after following links, so a link cannot lead out of the folder.
+		const real = existsSync(path) ? realpathSync(path) : null
+		if (!real?.startsWith(realpathSync(folder.path) + sep) || !statSync(real).isFile()) return { text: `There is no file ${parsed.data.path} in your folder.`, error: true }
+		if (statSync(real).size > ASSET_MAX_BYTES) return { text: 'That file is too large. The limit is 20 MB.', error: true }
+		const { id } = await this.board.post<{ id: string }>(`/runs/${run.id}/files?name=${encodeURIComponent(basename(path))}`, await readFile(real), 60_000)
+		return { text: `Attached. File id: ${id}. It appears with your next comment.` }
+	}
+}

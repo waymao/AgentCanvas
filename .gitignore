@@ -1,0 +1,28 @@
+# Installed and built
+node_modules/
+.pnpm-store/
+dist/
+*.tsbuildinfo
+
+# Your boards, accounts, comments and pages
+/data/
+
+# Settings and keys of this machine. Agent keys normally live in ~/.config/ai-board.
+.env
+.env.*
+!.env.example
+*.local
+agents.toml
+.claude/settings.local.json
+
+# Tests and logs
+test-results/
+playwright-report/
+coverage/
+*.log
+
+# Editors and systems
+.DS_Store
+.idea/
+.vscode/
+*.swp
