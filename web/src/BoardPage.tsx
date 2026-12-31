@@ -3,6 +3,7 @@ import { getAssetUrlsByImport } from '@tldraw/assets/imports.vite'
 import { useSync } from '@tldraw/sync'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import {
+	DefaultFontStyle,
 	DefaultImageToolbar,
 	atom,
 	computed,
@@ -83,6 +84,8 @@ const assetStore: TLAssetStore = {
 	},
 }
 
+/** The same font that agents write in. People can still pick another. */
+DefaultFontStyle.setDefaultValue('sans')
 const shapeUtils = [BoardImageUtil]
 const components: TLComponents = {
 	InFrontOfTheCanvas: CanvasThreads,
