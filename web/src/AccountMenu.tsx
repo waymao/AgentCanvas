@@ -1,9 +1,8 @@
+import type { Member } from '@ai-board/shared'
 import { useRef, useState } from 'react'
 import { api, messageOf } from './api.ts'
-import { useBoard } from './BoardPage.tsx'
 
-export function AccountMenu() {
-	const { me, onSignedOut } = useBoard()
+export function AccountMenu({ me, onSignedOut }: { me: Member; onSignedOut(): void }) {
 	const dialog = useRef<HTMLDialogElement>(null)
 	const [link, setLink] = useState<string | null>(null)
 	const [copied, setCopied] = useState(false)

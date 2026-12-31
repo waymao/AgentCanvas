@@ -22,7 +22,7 @@ const iPhone = async (browser: Browser, person: Page) => browser.newContext({
 
 test('an iPhone does not zoom in on the text fields', async ({ browser }, info) => {
 	await board.api(ana, 'PUT', '/boards/main/page', { path: 'notes.md', text: '# Notes\n\nSome text with $x^2$ in it.\n\n$$\na+b\n$$\n\n```js\nlet a = 1\n```\n', version: null })
-	const url = ana.url().replace(/#.*/, '')
+	const url = ana.url()
 	const phone = await iPhone(browser, ana)
 	const page = await phone.newPage()
 	await page.goto(url)
@@ -61,7 +61,7 @@ test('on a phone only the canvas zooms and only lists and pages scroll', async (
 		meta.setAttribute('content', 'width=device-width, initial-scale=1')
 		watch.disconnect()
 	}).observe(document, { childList: true, subtree: true }))
-	await page.goto(ana.url().replace(/#.*/, ''))
+	await page.goto(ana.url())
 	const cdp = await phone.newCDPSession(page)
 	const middle = async (selector: string) => {
 		const box = (await page.locator(selector).first().boundingBox())!
@@ -142,11 +142,16 @@ test('on a phone only the canvas zooms and only lists and pages scroll', async (
 test('dialogs fit and scroll on a phone', async ({ browser }, info) => {
 	const phone = await iPhone(browser, ana)
 	const page = await phone.newPage()
-	await page.goto(ana.url().replace(/#.*/, ''))
+	await page.goto(ana.url())
 	const buttons = page.locator('.share-panel .chip, .board-name, .top-panel .undo-redo button')
 	await expect(page.getByRole('button', { name: 'Agents', exact: true })).toBeVisible()
 	await page.screenshot({ path: info.outputPath('top.png') })
 	for (const button of await buttons.all()) await expect(button).toBeInViewport({ ratio: 1 })
+	await page.getByRole('link', { name: 'All boards' }).tap()
+	await expect(page.getByRole('link', { name: 'Main board' })).toBeInViewport({ ratio: 1 })
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+	await page.screenshot({ path: info.outputPath('home.png') })
+	await page.getByRole('link', { name: 'Main board' }).tap()
 	await page.getByRole('button', { name: 'Agents', exact: true }).tap()
 	const dialog = page.getByRole('dialog', { name: 'Agents' })
 	await expect(dialog).toBeVisible()

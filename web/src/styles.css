@@ -238,21 +238,33 @@ dialog pre { width: 100%; }
 .found li { padding: 7px 10px; }
 .found li + li { border-top: 1px solid var(--line); }
 
-.boards-menu { pointer-events: all; padding: 6px; min-width: 0; }
+.boards-menu { display: flex; align-items: stretch; pointer-events: all; padding: 6px; min-width: 0; }
+.boards-menu > a.chip { border-radius: 8px 0 0 8px; border-right: 0; padding: 0 8px; }
+.boards-menu > button.chip { border-radius: 0 8px 8px 0; }
 .board-name { max-width: 200px; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
-.boards { list-style: none; margin: 0; padding: 0; width: 100%; max-height: 45vh; overflow-y: auto; }
-.boards li { border-bottom: 1px solid var(--line); }
-.boards .row { flex-wrap: nowrap; }
-.board-line { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 7px 4px; }
+.board-line { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .board-line > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.board-line > a { color: inherit; text-decoration: none; }
-.board-line > a:hover { text-decoration: underline; }
-.boards a[aria-current] { font-weight: 600; }
-.board-settings { margin: 2px 0 12px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #fafbfc; }
 .board-settings .archive { margin-left: auto; }
-.new-board { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 8px; }
-.new-board .row { flex-wrap: nowrap; }
-.new-board .row input { flex: 1; min-width: 0; }
+
+.home { height: 100%; overflow-y: auto; background: var(--wash); padding: 0 max(20px, calc(50vw - 580px)) 40px; }
+.home > header { display: flex; align-items: center; justify-content: space-between; padding: 24px 0 18px; }
+.home h1 { font-size: 24px; }
+.board-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 18px; }
+.board-card { display: flex; flex-direction: column; min-width: 0; background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; transition: box-shadow 0.12s; }
+.board-card:has(> a):hover { box-shadow: 0 4px 18px #0002; }
+.board-card > a { display: block; color: inherit; text-decoration: none; outline-offset: -3px; }
+.preview { aspect-ratio: 16 / 10; display: grid; place-items: center; background: #f9fafb; border-bottom: 1px solid var(--line); }
+.preview img { width: 100%; height: 100%; object-fit: contain; padding: 12px; display: block; min-height: 0; }
+.preview span { font-size: 44px; font-weight: 650; color: #c3c6cc; }
+.closed .preview { background: var(--wash); }
+.board-about { display: flex; align-items: center; gap: 6px; padding: 10px 8px 10px 14px; }
+.board-card.new { background: none; border-style: dashed; border-color: #c3c6cc; min-height: 150px; }
+.board-card.new button { flex: 1; border: 0; background: none; color: var(--soft); font-weight: 500; }
+.board-card.new button:hover { background: #fff; color: var(--ink); }
+.board-card.new span { display: block; font-size: 30px; font-weight: 300; line-height: 1.1; }
+.home details { margin-top: 28px; }
+.archived { max-width: 480px; margin-top: 8px; }
+.archived li { padding: 8px 0; border-bottom: 1px solid var(--line); }
 
 .top-panel { display: flex; align-items: center; gap: 0; min-width: 0; }
 .top-panel > .undo-redo { margin: 6px 0 6px 6px; pointer-events: all; }
@@ -285,5 +297,7 @@ dialog pre { width: 100%; }
 /* The buttons at the top do not fit beside each other on a phone, and the page does not slide sideways. */
 @media (max-width: 700px) {
 	.share-panel { position: absolute; top: 42px; right: 0; max-width: 100vw; }
-	.board-name { max-width: calc(100vw - 268px); }
+	.board-name { max-width: calc(100vw - 288px); }
+	.home { padding-inline: 14px; }
+	.board-grid { grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 12px; }
 }

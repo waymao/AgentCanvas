@@ -26,8 +26,8 @@ export class Renderer {
 		this.assets = assets
 	}
 
-	/** Returns a base64 PNG of the given items. */
-	picture(records: TLRecord[], ids: string[]): Promise<string> {
+	/** Returns a base64 PNG of the given items, at most about `maxSide` pixels wide and high. */
+	picture(records: TLRecord[], ids: string[], maxSide = 1400): Promise<string> {
 		const result = this.queue.then(async () => {
 			if (this.idle) clearTimeout(this.idle)
 			try {
@@ -35,7 +35,7 @@ export class Renderer {
 				const page = await this.page
 				return await page.evaluate(
 					(json) => (window as unknown as { draw(json: string): Promise<string> }).draw(json),
-					JSON.stringify({ records, ids })
+					JSON.stringify({ records, ids, maxSide })
 				)
 			} catch (e) {
 				await this.close()

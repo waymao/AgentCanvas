@@ -49,7 +49,6 @@ export type Panel =
 interface BoardContext {
 	me: Member
 	board: BoardView
-	boards: BoardView[]
 	refreshBoards(): Promise<void>
 	threads: ThreadStore
 	panel: Panel
@@ -103,7 +102,7 @@ const components: TLComponents = {
 		return <DefaultPeopleMenuFacePile userIds={userIds} userName={me.name} userColor={me.color} />
 	},
 	SharePanel: () => {
-		const { threads, panel, setPanel, openAgents } = useBoard()
+		const { me, onSignedOut, threads, panel, setPanel, openAgents } = useBoard()
 		const open = [...threads.byId.values()].filter((t) => !t.resolved).length
 		return (
 			<div className="share-panel">
@@ -116,7 +115,7 @@ const components: TLComponents = {
 					Comments{open > 0 && ` · ${open}`}
 				</button>
 				<button className="chip" onClick={openAgents}>Agents</button>
-				<AccountMenu />
+				<AccountMenu me={me} onSignedOut={onSignedOut} />
 			</div>
 		)
 	},
@@ -125,12 +124,11 @@ const components: TLComponents = {
 interface Props {
 	me: Member
 	board: BoardView
-	boards: BoardView[]
 	refreshBoards(): Promise<void>
 	onSignedOut(): void
 }
 
-export function BoardPage({ me, board, boards, refreshBoards, onSignedOut }: Props) {
+export function BoardPage({ me, board, refreshBoards, onSignedOut }: Props) {
 	const threads = useThreads(board.id)
 	const agents = useAgents(board.id)
 	const [agentsOpen, setAgentsOpen] = useState(false)
@@ -200,7 +198,7 @@ export function BoardPage({ me, board, boards, refreshBoards, onSignedOut }: Pro
 
 	const context = useMemo(
 		() => ({
-			me, board, boards, refreshBoards, threads, panel, setPanel, onSignedOut, agents, pageVersion,
+			me, board, refreshBoards, threads, panel, setPanel, onSignedOut, agents, pageVersion,
 			openAgents: () => setAgentsOpen(true),
 			openPage: (path: string | null) => {
 				setPage(path)
@@ -212,7 +210,7 @@ export function BoardPage({ me, board, boards, refreshBoards, onSignedOut }: Pro
 			},
 			show: (shapeIds: string[]) => { if (editor) showItems(editor, itemsOf(editor, shapeIds)) },
 		}),
-		[me, board, boards, refreshBoards, threads, panel, onSignedOut, agents, pageVersion, editor]
+		[me, board, refreshBoards, threads, panel, onSignedOut, agents, pageVersion, editor]
 	)
 
 	if (store.status === 'error') {

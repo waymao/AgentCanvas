@@ -127,6 +127,7 @@ export class TestBoard {
 		await page.getByLabel('Name').fill(name)
 		await page.getByLabel('Password').fill(PASSWORD)
 		await page.getByRole('button', { name: 'Create account' }).click()
+		await page.getByRole('link', { name: 'Main board' }).click()
 		await expect(page.locator('.tl-canvas')).toBeVisible()
 		return page
 	}

@@ -28,9 +28,9 @@ Locked out? `pnpm --filter ./server invite owner` prints a new owner link.
 
 ## Boards
 
-Click the board's name at the top to switch or add boards. Each board has its own canvas, comments and Markdown pages. Accounts, agents and folders are shared.
+The main page shows all boards as a grid with a small picture of each, and is where you add new ones. Click a board to open it; the grid button beside its name leads back. Each board has its own canvas, comments and Markdown pages. Accounts, agents and folders are shared.
 
-**Settings**, beside a board in that list, is for its owner:
+The owner of a board can change its settings: click its name on the board, or ••• on the main page.
 
 - **Owner:** whoever makes a board owns it, and can give it to someone else. The previous owner can still open it until the new one removes them.
 - **Who can open it:** everyone with an account, or only the people you choose. Taking someone's access away closes the board they have open and stops their agents there.

@@ -3,6 +3,9 @@ import { type FormEvent, useEffect, useState } from 'react'
 import { api } from './api.ts'
 import { useAction } from './useAction.ts'
 
+/** Who a board belongs to, in a few words. */
+export const ownership = (b: BoardView, me: Member) => `${b.owner?.id === me.id ? 'Yours' : b.owner ? `Owner: ${b.owner.name}` : 'No owner'}${b.private ? ' · Private' : ''}`
+
 interface Props {
 	me: Member
 	board: BoardView
@@ -96,26 +99,23 @@ export function BoardSettings({ me, board, onChanged, onClose }: Props) {
 }
 
 /** Makes a board and opens it. */
-export function NewBoard({ onCreated }: { onCreated(id: string): Promise<void> }) {
+export function NewBoard({ onCreated, onCancel }: { onCreated(id: string): Promise<void>; onCancel(): void }) {
 	const [name, setName] = useState('')
 	const [isPrivate, setPrivate] = useState(false)
 	const { busy, error, run } = useAction()
 	const create = (e: FormEvent) => {
 		e.preventDefault()
-		void run(async () => {
-			await onCreated(await api.createBoard(name, isPrivate))
-			setName('')
-			setPrivate(false)
-		})
+		void run(async () => onCreated(await api.createBoard(name, isPrivate)))
 	}
 	return (
-		<form className="new-board" onSubmit={create}>
-			<div className="row">
-				<input aria-label="Name of the new board" placeholder="New board" maxLength={60} required value={name} onChange={(e) => setName(e.target.value)} />
-				<button className="primary" disabled={busy}>Create</button>
-			</div>
+		<form className="stack" onSubmit={create}>
+			<label>Name<input autoFocus maxLength={60} required value={name} onChange={(e) => setName(e.target.value)} /></label>
 			<label className="check"><input type="checkbox" checked={isPrivate} onChange={(e) => setPrivate(e.target.checked)} /> Private: only you and people you choose can open it</label>
 			{error && <p className="error" role="alert">{error}</p>}
+			<div className="row">
+				<button className="primary" disabled={busy}>Create</button>
+				<button type="button" className="quiet" onClick={onCancel}>Cancel</button>
+			</div>
 		</form>
 	)
 }

@@ -33,6 +33,8 @@ export interface BoardView {
 	name: string
 	archived: boolean
 	openThreads: number
+	/** Changes with every change of the canvas. */
+	version: number
 	owner: Pick<Member, 'id' | 'name'> | null
 	/** Only its owner and the people they chose can open it. */
 	private: boolean

@@ -7,7 +7,7 @@ import { Board } from '../src/board.ts'
 import { Canvas } from '../src/canvas.ts'
 import { Renderer } from '../src/render.ts'
 
-const web = join(import.meta.dirname, '../../web/dist')
+const web = join(import.meta.dirname, '../..', process.env.WEB_DIR || 'web/dist')
 
 test.skipIf(!existsSync(join(web, 'render.html')))('agents get a picture of the board', async () => {
 	const dir = mkdtempSync(join(tmpdir(), 'ai-board-render-'))
@@ -25,6 +25,8 @@ test.skipIf(!existsSync(join(web, 'render.html')))('agents get a picture of the 
 		expect(Math.min(w, h)).toBeGreaterThan(200)
 		if (process.env.SAVE_PICTURE) writeFileSync(process.env.SAVE_PICTURE, picture)
 		const second = await renderer.picture(new Canvas(board).all(), [created[0]!.id])
+		const small = Buffer.from(await renderer.picture(new Canvas(board).all(), created.map((c) => c.id), 300), 'base64')
+		expect(Math.max(small.readUInt32BE(16), small.readUInt32BE(20))).toBeLessThanOrEqual(301)
 		expect(second.length).toBeLessThan(picture.toString('base64').length)
 	} finally {
 		await renderer.close()

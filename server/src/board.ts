@@ -61,6 +61,11 @@ export class Board {
 		}
 	}
 
+	/** Goes up with every change of the canvas. */
+	get version() {
+		return this.storage.getClock()
+	}
+
 	/** Ends the live connections of everyone who may no longer open this board. */
 	disconnectOthers(mayOpen: (memberId: string) => boolean) {
 		for (const s of this.room.getSessions()) {

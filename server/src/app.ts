@@ -22,6 +22,7 @@ import { Debates } from './debates.ts'
 import { exec, openDb, one } from './db.ts'
 import { HttpError } from './errors.ts'
 import { RateLimit } from './rate-limit.ts'
+import { Previews } from './previews.ts'
 import { Renderer } from './render.ts'
 import { Runs } from './runs.ts'
 import { type NewComment, Threads } from './threads.ts'
@@ -55,6 +56,7 @@ export async function buildApp(config: Config) {
 	const runs = new Runs({ db, threads, agents, boards, publish, leaseMs: config.leaseMs })
 	const debates = new Debates(runs)
 	const renderer = new Renderer(config.webDir, config.chromium, assets)
+	const previews = new Previews(renderer)
 	const tools = new ToolCalls(runs, renderer)
 	const attempts = new RateLimit(10, 60_000)
 
@@ -145,6 +147,13 @@ export async function buildApp(config: Config) {
 		if (change.archived) runs.stopEverything(id)
 		else runs.stopOutsiders(id)
 		return { ok: true }
+	})
+
+	app.get('/api/boards/:boardId/preview', async (req, reply) => {
+		const picture = await previews.get(board(req))
+		if (!picture) throw new HttpError(404, 'This board is empty.')
+		// The address has the version of the board in it, so it changes when the picture does.
+		return reply.header('Content-Type', 'image/png').header('Cache-Control', 'private, max-age=86400').send(picture)
 	})
 
 	// --- the canvas

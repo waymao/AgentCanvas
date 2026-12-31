@@ -129,7 +129,7 @@ test('private boards are closed to everyone the owner did not choose, and owners
 	const { thread } = (await bob.call('POST', `/boards/${id}/threads`, { shapeIds: [item], body: '@bobot look' })) as { thread: Thread }
 	const run = thread.runs[0]!.id
 	const attempts = (who: typeof ann) => Promise.all([
-		who.call('GET', `/boards/${id}/threads`), who.call('GET', `/boards/${id}/pages`), who.call('GET', `/boards/${id}/page?path=plan.md`), who.call('GET', `/boards/${id}/page/history?path=plan.md`),
+		who.call('GET', `/boards/${id}/preview`), who.call('GET', `/boards/${id}/threads`), who.call('GET', `/boards/${id}/pages`), who.call('GET', `/boards/${id}/page?path=plan.md`), who.call('GET', `/boards/${id}/page/history?path=plan.md`),
 		who.call('PUT', `/boards/${id}/page`, { path: 'new.md', text: 'x', version: null }), who.call('POST', `/boards/${id}/threads`, { shapeIds: [item], body: 'hi' }),
 		who.call('POST', `/boards/${id}/threads/${thread.id}/comments`, { body: 'hi' }), who.call('PATCH', `/boards/${id}/threads/${thread.id}`, { resolved: true }),
 		who.call('POST', `/threads/${thread.id}/stop`), ...['stop', 'retry', 'keep', 'undo'].map((action) => who.call('POST', `/runs/${run}`, { action })),

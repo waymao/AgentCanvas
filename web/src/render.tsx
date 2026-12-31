@@ -3,13 +3,12 @@ import { createRoot, type Root } from 'react-dom/client'
 import { createTLStore, type Editor, Tldraw, type TLRecord, type TLShapeId } from 'tldraw'
 import 'tldraw/tldraw.css'
 
-// Loaded only by the board server's hidden browser, which calls window.draw to get pictures for agents.
+// Loaded only by the board server's hidden browser, which calls window.draw to get pictures for agents and for the main page.
 
-const MAX_SIDE = 1400
 const assetUrls = getAssetUrlsByImport()
 
 async function draw(json: string): Promise<string> {
-	const { records, ids } = JSON.parse(json) as { records: TLRecord[]; ids: TLShapeId[] }
+	const { records, ids, maxSide } = JSON.parse(json) as { records: TLRecord[]; ids: TLShapeId[]; maxSide: number }
 	const store = createTLStore({
 		assets: {
 			upload: () => Promise.reject(new Error('Read only')),
@@ -28,7 +27,7 @@ async function draw(json: string): Promise<string> {
 		const boxes = ids.flatMap((id) => editor.getShapePageBounds(id) ?? [])
 		const w = Math.max(...boxes.map((b) => b.maxX)) - Math.min(...boxes.map((b) => b.x))
 		const h = Math.max(...boxes.map((b) => b.maxY)) - Math.min(...boxes.map((b) => b.y))
-		const scale = Math.min(1.5, MAX_SIDE / (Math.max(w, h) + 64))
+		const scale = Math.min(1.5, maxSide / (Math.max(w, h) + 64))
 		const { blob } = await editor.toImage(ids, { format: 'png', background: true, scale, pixelRatio: 1, darkMode: false })
 		return await new Promise((resolve, reject) => {
 			const reader = new FileReader()

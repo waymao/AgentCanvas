@@ -76,6 +76,7 @@ export class Boards {
 			return [{
 				id: r.id, name: r.name, archived: r.archived === 1, private: r.private === 1, canOpen, yours,
 				openThreads: canOpen ? r.open_threads : 0,
+				version: canOpen ? this.open.get(r.id)!.version : 0,
 				owner: r.owner_id === null ? null : { id: r.owner_id, name: r.owner_name! },
 				people: r.owner_id === member.id ? all<{ id: string }>(this.db, 'SELECT member_id AS id FROM board_people WHERE board_id = ?', r.id).map((p) => p.id) : [],
 			}]
